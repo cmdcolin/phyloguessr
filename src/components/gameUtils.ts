@@ -1,8 +1,10 @@
 import { organisms as allOrganisms } from '../data/organisms.ts'
+import { sessionStorageGetItem } from '../utils/storage.ts'
 import { resolveOrganism as resolveOrganismUtil } from '../utils/taxonomy.ts'
 
 import type { Organism } from '../data/organisms.ts'
 import type { SpeciesPoolEntry, TaxonomyData } from '../utils/taxonomy.ts'
+import type { RoundResult } from './GameOverScreen.tsx'
 
 export function comboKey(orgs: { ncbiTaxId: number }[]) {
   return orgs
@@ -50,10 +52,10 @@ export function updateUrlWithQuestion(orgs: Organism[]) {
   history.replaceState(null, '', buildShareUrl(orgs))
 }
 
-export function buildTimedOutUrl() {
+export function markUrlTimedOut() {
   const url = new URL(window.location.href)
   url.searchParams.set('timedout', '1')
-  return url.toString()
+  history.replaceState(null, '', url.toString())
 }
 
 export function buildRetryUrl() {
@@ -88,4 +90,74 @@ export function toggleSelect(prev: number[], idx: number) {
     return [...prev, idx]
   }
   return [prev[1], idx]
+}
+
+export interface SavedRun {
+  ids: number[]
+  questionNumber: number
+  totalScore: number
+  roundResults: RoundResult[]
+  isSharedQuestion: boolean
+  answer: { selected: number[]; score: number } | null
+}
+
+function isNumberArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(n => typeof n === 'number')
+}
+
+function isRoundResult(value: unknown): value is RoundResult {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'correct' in value &&
+    typeof value.correct === 'boolean' &&
+    'score' in value &&
+    typeof value.score === 'number' &&
+    'organisms' in value &&
+    Array.isArray(value.organisms) &&
+    value.organisms.every(name => typeof name === 'string')
+  )
+}
+
+function parseAnswer(value: unknown) {
+  return typeof value === 'object' &&
+    value !== null &&
+    'selected' in value &&
+    isNumberArray(value.selected) &&
+    value.selected.length === 2 &&
+    'score' in value &&
+    typeof value.score === 'number'
+    ? { selected: value.selected, score: value.score }
+    : null
+}
+
+export function saveRun(key: string, run: SavedRun) {
+  sessionStorage.setItem(key, JSON.stringify(run))
+}
+
+export function loadRunFor(key: string, ids: number[]) {
+  const saved: unknown = JSON.parse(sessionStorageGetItem(key) ?? 'null')
+  return typeof saved === 'object' &&
+    saved !== null &&
+    'ids' in saved &&
+    isNumberArray(saved.ids) &&
+    saved.ids.join(',') === ids.join(',') &&
+    'questionNumber' in saved &&
+    typeof saved.questionNumber === 'number' &&
+    'totalScore' in saved &&
+    typeof saved.totalScore === 'number' &&
+    'roundResults' in saved &&
+    Array.isArray(saved.roundResults) &&
+    saved.roundResults.every(isRoundResult) &&
+    'isSharedQuestion' in saved &&
+    typeof saved.isSharedQuestion === 'boolean'
+    ? {
+        ids: saved.ids,
+        questionNumber: saved.questionNumber,
+        totalScore: saved.totalScore,
+        roundResults: saved.roundResults,
+        isSharedQuestion: saved.isSharedQuestion,
+        answer: 'answer' in saved ? parseAnswer(saved.answer) : null,
+      }
+    : null
 }

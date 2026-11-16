@@ -23,11 +23,13 @@ import GameOverScreen from './GameOverScreen.tsx'
 import {
   buildRetryUrl,
   buildShareUrl,
-  buildTimedOutUrl,
   comboKey,
   getDifficulty,
+  loadRunFor,
+  markUrlTimedOut,
   parseSharedIds,
   resolveOrganism,
+  saveRun,
   toggleSelect,
   updateUrlWithQuestion,
 } from './gameUtils.ts'
@@ -49,6 +51,7 @@ import type {
   TaxonomyData,
 } from '../utils/taxonomy.ts'
 import type { RoundResult } from './GameOverScreen.tsx'
+import type { SavedRun } from './gameUtils.ts'
 
 type GameState =
   | 'customizing'
@@ -95,9 +98,85 @@ function computeResult(orgs: Organism[], data: TaxonomyData) {
   }
 }
 
+function buildResult(
+  round: Organism[],
+  selected: number[],
+  data: TaxonomyData,
+  scenarios: SurprisingScenario[] | null,
+  hintUsed: boolean,
+) {
+  const scenario = scenarios?.find(
+    s => comboKey(s.organisms) === comboKey(round),
+  )
+
+  const pairResult = computeResult(round, data)
+
+  let correct: boolean
+  if (scenario?.correctPair) {
+    const userPicked = new Set(selected.map(i => round[i].commonName))
+    correct = scenario.correctPair.every(name => userPicked.has(name))
+  } else {
+    const userPickedTaxIds = new Set(selected.map(i => round[i].ncbiTaxId))
+    correct =
+      pairResult.isPolytomy ||
+      (userPickedTaxIds.has(pairResult.sister1.ncbiTaxId) &&
+        userPickedTaxIds.has(pairResult.sister2.ncbiTaxId))
+  }
+
+  const resultData: ResultData = {
+    ...pairResult,
+    correct,
+    score: 0,
+  }
+
+  if (scenario) {
+    resultData.funFact = scenario.funFact
+    resultData.sources = scenario.sources
+    if (scenario.activelyDebated === true) {
+      resultData.activelyDebated = true
+      resultData.correct = true
+    }
+    if (scenario.correctPair) {
+      const cp = scenario.correctPair
+      const sister1 = round.find(o => o.commonName === cp[0])
+      const sister2 = round.find(o => o.commonName === cp[1])
+      const outgroup = round.find(
+        o => o.commonName !== cp[0] && o.commonName !== cp[1],
+      )
+      if (sister1 && sister2 && outgroup) {
+        resultData.sister1 = sister1
+        resultData.sister2 = sister2
+        resultData.outgroup = outgroup
+        resultData.isPolytomy = false
+      } else {
+        console.error(
+          'correctPair names not found in round',
+          cp,
+          round.map(o => o.commonName),
+        )
+      }
+    }
+  }
+
+  if (!resultData.isPolytomy) {
+    resultData.diagram = buildContextDiagram(
+      resultData.sister1,
+      resultData.sister2,
+      resultData.outgroup,
+      resultData.sisterMrca.taxId,
+      resultData.overallMrca.taxId,
+      data,
+    )
+  }
+
+  resultData.score = calculateScore(resultData.correct, hintUsed ? 1 : 0)
+  return resultData
+}
+
 export default function Game({ mode }: { mode: GameMode }) {
   const isScenarioMode = mode === 'easy' || mode === 'tricky'
   const shownScenariosKey = `shownScenarios:${mode}`
+  const runKey = `phyloRun:${mode}`
   const difficulty = getDifficulty()
   const [state, setState] = useState<GameState>(
     mode === 'custom' ? 'customizing' : 'loading',
@@ -362,9 +441,12 @@ export default function Game({ mode }: { mode: GameMode }) {
   const loadSharedQuestion = useCallback(
     async (
       taxIds: number[],
-      opts: { isShared?: boolean; targetState?: 'selecting' | 'timedOut' } = {},
+      opts: {
+        isShared: boolean
+        targetState: 'selecting' | 'timedOut'
+        answer: SavedRun['answer']
+      },
     ) => {
-      const { isShared = true, targetState = 'selecting' } = opts
       setState('loading')
       setLoadingMessage('Loading shared question...')
 
@@ -408,8 +490,23 @@ export default function Game({ mode }: { mode: GameMode }) {
 
       recordCombo(orgs)
       setRound(orgs)
-      if (isShared) setIsSharedQuestion(true)
-      setState(targetState)
+      setIsSharedQuestion(opts.isShared)
+      if (opts.answer) {
+        setSelected(opts.answer.selected)
+        setResult({
+          ...buildResult(
+            orgs,
+            opts.answer.selected,
+            data,
+            loadedScenarios,
+            false,
+          ),
+          score: opts.answer.score,
+        })
+        setState('result')
+      } else {
+        setState(opts.targetState)
+      }
     },
     [
       isScenarioMode,
@@ -427,16 +524,19 @@ export default function Game({ mode }: { mode: GameMode }) {
     const isRetry = params.get('retry') === '1'
     const sharedIds = parseSharedIds()
 
-    if (isTimedOut && sharedIds) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (sharedIds) {
+      const saved = loadRunFor(runKey, sharedIds)
+      if (saved) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setQuestionNumber(saved.questionNumber)
+        setTotalScore(saved.totalScore)
+        setRoundResults(saved.roundResults)
+      }
       void loadSharedQuestion(sharedIds, {
-        isShared: false,
-        targetState: 'timedOut',
+        isShared: saved ? saved.isSharedQuestion : !isTimedOut && !isRetry,
+        targetState: isTimedOut ? 'timedOut' : 'selecting',
+        answer: saved?.answer ?? null,
       })
-    } else if (isRetry && sharedIds) {
-      void loadSharedQuestion(sharedIds, { isShared: false })
-    } else if (sharedIds) {
-      void loadSharedQuestion(sharedIds)
     } else if (mode === 'custom') {
       void loadTaxonomyData().then(setTaxonomyData)
     } else {
@@ -444,94 +544,54 @@ export default function Game({ mode }: { mode: GameMode }) {
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
 
+  useEffect(() => {
+    if (round) {
+      saveRun(runKey, {
+        ids: round.map(o => o.ncbiTaxId),
+        questionNumber,
+        totalScore,
+        roundResults,
+        isSharedQuestion,
+        answer: result ? { selected, score: result.score } : null,
+      })
+    }
+  }, [
+    runKey,
+    round,
+    questionNumber,
+    totalScore,
+    roundResults,
+    isSharedQuestion,
+    result,
+    selected,
+  ])
+
   const handleHint = useCallback(async () => {
     if (!round || hintUsed) return
     await loadHints(round)
   }, [round, hintUsed, loadHints])
 
   const handleSubmit = () => {
-    if (!round || !taxonomyData) {
-      return
-    }
-    if (selected.length !== 2) {
-      return
-    }
-
-    const scenario = scenarios?.find(
-      s => comboKey(s.organisms) === comboKey(round),
-    )
-
-    const pairResult = computeResult(round, taxonomyData)
-
-    let correct: boolean
-    if (scenario?.correctPair) {
-      const userPicked = new Set(selected.map(i => round[i].commonName))
-      correct = scenario.correctPair.every(name => userPicked.has(name))
-    } else {
-      const userPickedTaxIds = new Set(selected.map(i => round[i].ncbiTaxId))
-      correct =
-        pairResult.isPolytomy ||
-        (userPickedTaxIds.has(pairResult.sister1.ncbiTaxId) &&
-          userPickedTaxIds.has(pairResult.sister2.ncbiTaxId))
-    }
-
-    const resultData: ResultData = {
-      ...pairResult,
-      correct,
-      score: 0,
-    }
-
-    if (scenario) {
-      resultData.funFact = scenario.funFact
-      resultData.sources = scenario.sources
-      if (scenario.activelyDebated === true) {
-        resultData.activelyDebated = true
-        resultData.correct = true
-      }
-      if (scenario.correctPair) {
-        const cp = scenario.correctPair
-        const sister1 = round.find(o => o.commonName === cp[0])
-        const sister2 = round.find(o => o.commonName === cp[1])
-        const outgroup = round.find(
-          o => o.commonName !== cp[0] && o.commonName !== cp[1],
-        )
-        if (sister1 && sister2 && outgroup) {
-          resultData.sister1 = sister1
-          resultData.sister2 = sister2
-          resultData.outgroup = outgroup
-          resultData.isPolytomy = false
-        } else {
-          console.error(
-            'correctPair names not found in round',
-            cp,
-            round.map(o => o.commonName),
-          )
-        }
-      }
-    }
-
-    if (!resultData.isPolytomy) {
-      resultData.diagram = buildContextDiagram(
-        resultData.sister1,
-        resultData.sister2,
-        resultData.outgroup,
-        resultData.sisterMrca.taxId,
-        resultData.overallMrca.taxId,
+    if (round && taxonomyData && selected.length === 2) {
+      const resultData = buildResult(
+        round,
+        selected,
         taxonomyData,
+        scenarios,
+        hintUsed,
       )
+      setTotalScore(prev => prev + resultData.score)
+      setRoundResults(prev => [
+        ...prev,
+        {
+          correct: resultData.correct,
+          score: resultData.score,
+          organisms: round.map(o => o.commonName),
+        },
+      ])
+      setResult(resultData)
+      setState('result')
     }
-
-    const score = calculateScore(resultData.correct, hintUsed ? 1 : 0)
-    resultData.score = score
-    setTotalScore(prev => prev + score)
-    const organismNames = round.map(o => o.commonName)
-    setRoundResults(prev => [
-      ...prev,
-      { correct: resultData.correct, score, organisms: organismNames },
-    ])
-
-    setResult(resultData)
-    setState('result')
   }
 
   const maxQuestions = isSharedQuestion ? 1 : TOTAL_QUESTIONS
@@ -707,7 +767,7 @@ export default function Game({ mode }: { mode: GameMode }) {
           <Timer
             key={questionNumber}
             onExpire={() => {
-              history.replaceState(null, '', buildTimedOutUrl())
+              markUrlTimedOut()
               setState('timedOut')
             }}
           />

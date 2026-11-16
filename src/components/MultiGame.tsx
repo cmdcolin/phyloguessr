@@ -17,11 +17,13 @@ import GameOverScreen from './GameOverScreen.tsx'
 import {
   buildRetryUrl,
   buildShareUrl,
-  buildTimedOutUrl,
   comboKey,
   getDifficulty,
+  loadRunFor,
+  markUrlTimedOut,
   parseSharedIds,
   resolveOrganism,
+  saveRun,
   toggleSelect,
   updateUrlWithQuestion,
 } from './gameUtils.ts'
@@ -35,11 +37,52 @@ import Timer from './Timer.tsx'
 import type { Organism } from '../data/organisms.ts'
 import type { SpeciesPoolEntry, TaxonomyData } from '../utils/taxonomy.ts'
 import type { RoundResult } from './GameOverScreen.tsx'
+import type { SavedRun } from './gameUtils.ts'
 import type { MultiResultData } from './MultiResultScreen.tsx'
 
 type GameState = 'loading' | 'selecting' | 'timedOut' | 'result' | 'gameOver'
 
 const SPECIES_COUNT = 6
+const RUN_KEY = 'phyloRun:multi'
+
+function buildMultiResult(
+  organisms: Organism[],
+  selected: number[],
+  data: TaxonomyData,
+  hintUsed: boolean,
+) {
+  const taxIds = organisms.map(o => o.ncbiTaxId)
+  const allPairs = getAllPairLcas(taxIds, data)
+  const bestPair = allPairs[0]
+
+  const userTaxA = organisms[selected[0]].ncbiTaxId
+  const userTaxB = organisms[selected[1]].ncbiTaxId
+  const userPair = allPairs.find(
+    p =>
+      (p.taxIdA === userTaxA && p.taxIdB === userTaxB) ||
+      (p.taxIdA === userTaxB && p.taxIdB === userTaxA),
+  )
+  if (userPair) {
+    const userScore = lcaClosenessScore(userPair.lca, data)
+    const betterCount = allPairs.filter(
+      p => lcaClosenessScore(p.lca, data) > userScore,
+    ).length
+    const rank = betterCount + 1
+    const score = calculateMultiScore(rank, allPairs.length, hintUsed)
+
+    const resultData: MultiResultData = {
+      score,
+      rank,
+      totalPairs: allPairs.length,
+      userPair,
+      bestPair,
+      allPairs,
+      organisms,
+    }
+    return resultData
+  }
+  return null
+}
 
 export default function MultiGame() {
   const difficulty = getDifficulty()
@@ -191,7 +234,8 @@ export default function MultiGame() {
   const loadSharedQuestion = useCallback(
     async (
       taxIds: number[],
-      targetState: 'selecting' | 'timedOut' = 'selecting',
+      targetState: 'selecting' | 'timedOut',
+      answer: SavedRun['answer'],
     ) => {
       setState('loading')
       setLoadingMessage('Loading shared question...')
@@ -223,7 +267,16 @@ export default function MultiGame() {
 
       recordCombo(orgs)
       setOrganisms(orgs)
-      setState(targetState)
+      const restored = answer
+        ? buildMultiResult(orgs, answer.selected, data, false)
+        : null
+      if (answer && restored) {
+        setSelected(answer.selected)
+        setResult({ ...restored, score: answer.score })
+        setState('result')
+      } else {
+        setState(targetState)
+      }
     },
     [taxonomyData, speciesPool, startRound, recordCombo],
   )
@@ -233,15 +286,36 @@ export default function MultiGame() {
     const isTimedOut = params.get('timedout') === '1'
     const sharedIds = parseSharedIds()
 
-    if (isTimedOut && sharedIds) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      void loadSharedQuestion(sharedIds, 'timedOut')
-    } else if (sharedIds) {
-      void loadSharedQuestion(sharedIds)
+    if (sharedIds) {
+      const saved = loadRunFor(RUN_KEY, sharedIds)
+      if (saved) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setQuestionNumber(saved.questionNumber)
+        setTotalScore(saved.totalScore)
+        setRoundResults(saved.roundResults)
+      }
+      void loadSharedQuestion(
+        sharedIds,
+        isTimedOut ? 'timedOut' : 'selecting',
+        saved?.answer ?? null,
+      )
     } else {
       void startRound()
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
+
+  useEffect(() => {
+    if (organisms.length > 0) {
+      saveRun(RUN_KEY, {
+        ids: organisms.map(o => o.ncbiTaxId),
+        questionNumber,
+        totalScore,
+        roundResults,
+        isSharedQuestion: false,
+        answer: result ? { selected, score: result.score } : null,
+      })
+    }
+  }, [organisms, questionNumber, totalScore, roundResults, result, selected])
 
   const handleHint = useCallback(async () => {
     if (hintUsed) {
@@ -253,53 +327,27 @@ export default function MultiGame() {
   }, [hintUsed, loadHints, organisms])
 
   const handleSubmit = () => {
-    if (!taxonomyData || organisms.length === 0) {
-      return
+    if (taxonomyData && organisms.length > 0 && selected.length === 2) {
+      const resultData = buildMultiResult(
+        organisms,
+        selected,
+        taxonomyData,
+        hintUsed,
+      )
+      if (resultData) {
+        setTotalScore(prev => prev + resultData.score)
+        setRoundResults(prev => [
+          ...prev,
+          {
+            correct: resultData.rank === 1,
+            score: resultData.score,
+            organisms: organisms.map(o => o.commonName),
+          },
+        ])
+        setResult(resultData)
+        setState('result')
+      }
     }
-    if (selected.length !== 2) {
-      return
-    }
-
-    const taxIds = organisms.map(o => o.ncbiTaxId)
-    const allPairs = getAllPairLcas(taxIds, taxonomyData)
-    const bestPair = allPairs[0]
-
-    const userTaxA = organisms[selected[0]].ncbiTaxId
-    const userTaxB = organisms[selected[1]].ncbiTaxId
-    const userPair = allPairs.find(
-      p =>
-        (p.taxIdA === userTaxA && p.taxIdB === userTaxB) ||
-        (p.taxIdA === userTaxB && p.taxIdB === userTaxA),
-    )
-    if (!userPair) {
-      return
-    }
-
-    const userScore = lcaClosenessScore(userPair.lca, taxonomyData)
-    const betterCount = allPairs.filter(
-      p => lcaClosenessScore(p.lca, taxonomyData) > userScore,
-    ).length
-    const rank = betterCount + 1
-    const score = calculateMultiScore(rank, allPairs.length, hintUsed)
-
-    const resultData: MultiResultData = {
-      score,
-      rank,
-      totalPairs: allPairs.length,
-      userPair,
-      bestPair,
-      allPairs,
-      organisms,
-    }
-
-    const organismNames = organisms.map(o => o.commonName)
-    setTotalScore(prev => prev + score)
-    setRoundResults(prev => [
-      ...prev,
-      { correct: rank === 1, score, organisms: organismNames },
-    ])
-    setResult(resultData)
-    setState('result')
   }
 
   const isLastQuestion = questionNumber >= TOTAL_QUESTIONS
@@ -371,7 +419,7 @@ export default function MultiGame() {
             key={questionNumber}
             duration={60000}
             onExpire={() => {
-              history.replaceState(null, '', buildTimedOutUrl())
+              markUrlTimedOut()
               setState('timedOut')
             }}
           />
