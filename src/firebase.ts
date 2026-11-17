@@ -32,91 +32,43 @@ const auth = getAuth(app)
 const db = getFirestore(app)
 const googleProvider = new GoogleAuthProvider()
 
-let currentUser: User | null = null
-let resolveAuthReady: () => void
-const authReady = new Promise<void>(resolve => {
-  resolveAuthReady = resolve
-})
-
-onAuthStateChanged(auth, user => {
-  currentUser = user
-  resolveAuthReady()
-})
-
-export async function getUid() {
-  await authReady
-  return currentUser?.uid ?? null
-}
-
-export async function getCurrentUser() {
-  await authReady
-  return currentUser
-}
-
-export async function signInWithGoogle() {
-  const result = await signInWithPopup(auth, googleProvider)
-  return result.user
-}
-
-export async function signOut() {
-  stopPresence()
-  if (currentUser) {
-    await deleteDoc(doc(presenceRef, currentUser.uid)).catch(() => {})
-  }
-  await auth.signOut()
-}
-
 const presenceRef = collection(db, 'presence')
 const PRESENCE_INTERVAL_MS = 5 * 60 * 1000
 const PRESENCE_TIMEOUT_MS = 8 * 60 * 1000
 
-export interface PresenceEntry {
-  uid: string
-  name: string
+interface PresenceEntry {
   lastSeen: number
-}
-
-async function updatePresence() {
-  await authReady
-  if (!currentUser) {
-    return
-  }
-  const name = currentUser.displayName ?? 'Anonymous'
-  await setDoc(doc(presenceRef, currentUser.uid), {
-    uid: currentUser.uid,
-    name,
-    lastSeen: Date.now(),
-  } satisfies PresenceEntry)
 }
 
 let heartbeatId: ReturnType<typeof setInterval> | null = null
 let visibilityHandler: (() => void) | null = null
 let lastPresenceWrite = 0
 
-export function startPresence() {
-  if (heartbeatId !== null) {
-    return Promise.resolve()
-  }
-  const firstWrite = updatePresence()
+function writePresence(uid: string) {
   lastPresenceWrite = Date.now()
+  return setDoc(doc(presenceRef, uid), {
+    lastSeen: lastPresenceWrite,
+  } satisfies PresenceEntry).catch(console.error)
+}
+
+function startPresence(uid: string) {
+  stopPresence()
   heartbeatId = setInterval(() => {
-    void updatePresence()
-    lastPresenceWrite = Date.now()
+    void writePresence(uid)
   }, PRESENCE_INTERVAL_MS)
   visibilityHandler = () => {
     if (
       document.visibilityState === 'visible' &&
       Date.now() - lastPresenceWrite >= PRESENCE_INTERVAL_MS
     ) {
-      void updatePresence()
-      lastPresenceWrite = Date.now()
+      void writePresence(uid)
     }
   }
   document.addEventListener('visibilitychange', visibilityHandler)
-  return firstWrite
+  return writePresence(uid)
 }
 
-export function stopPresence() {
+function stopPresence() {
   if (heartbeatId !== null) {
     clearInterval(heartbeatId)
     heartbeatId = null
@@ -125,6 +77,48 @@ export function stopPresence() {
     document.removeEventListener('visibilitychange', visibilityHandler)
     visibilityHandler = null
   }
+}
+
+type AuthListener = (user: User | null) => void
+
+const authListeners = new Set<AuthListener>()
+let settledAuth: { user: User | null } | undefined
+
+onAuthStateChanged(auth, user => {
+  if (!user) {
+    stopPresence()
+  }
+  void (user ? startPresence(user.uid) : Promise.resolve()).then(() => {
+    if (auth.currentUser === user) {
+      settledAuth = { user }
+      for (const listener of authListeners) {
+        listener(user)
+      }
+    }
+  })
+})
+
+export function watchAuth(onUser: AuthListener) {
+  authListeners.add(onUser)
+  if (settledAuth) {
+    onUser(settledAuth.user)
+  }
+  return () => {
+    authListeners.delete(onUser)
+  }
+}
+
+export async function signInWithGoogle() {
+  await signInWithPopup(auth, googleProvider)
+}
+
+export async function signOut() {
+  stopPresence()
+  const user = auth.currentUser
+  if (user) {
+    await deleteDoc(doc(presenceRef, user.uid)).catch(console.error)
+  }
+  await auth.signOut()
 }
 
 export async function getOnlineCount() {

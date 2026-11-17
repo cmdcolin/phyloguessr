@@ -1,29 +1,21 @@
 import { useEffect, useState } from 'react'
 
-import { getCurrentUser, signInWithGoogle, signOut } from '../firebase.ts'
+import { signInWithGoogle, signOut, watchAuth } from '../firebase.ts'
+
+import type { User } from 'firebase/auth'
 
 export default function SignInPage() {
-  const [signedIn, setSignedIn] = useState(false)
-  const [googleName, setGoogleName] = useState('')
+  const [user, setUser] = useState<User | null>(null)
   const [signingIn, setSigningIn] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    void getCurrentUser().then(user => {
-      if (user) {
-        setSignedIn(true)
-        setGoogleName(user.displayName ?? '')
-      }
-    })
-  }, [])
+  useEffect(() => watchAuth(setUser), [])
 
   const handleSignIn = async () => {
     setSigningIn(true)
     setError('')
     try {
-      const user = await signInWithGoogle()
-      setSignedIn(true)
-      setGoogleName(user.displayName ?? '')
+      await signInWithGoogle()
     } catch (err) {
       console.error(err)
       setError('Sign-in failed. Please try again.')
@@ -31,13 +23,8 @@ export default function SignInPage() {
     setSigningIn(false)
   }
 
-  const handleSignOut = async () => {
-    await signOut()
-    setSignedIn(false)
-    setGoogleName('')
-  }
-
-  if (signedIn) {
+  if (user) {
+    const googleName = user.displayName ?? ''
     return (
       <div className="signin-status">
         <p className="signin-success">
@@ -50,7 +37,7 @@ export default function SignInPage() {
           <button
             className="btn btn-secondary"
             onClick={() => {
-              void handleSignOut()
+              void signOut()
             }}
           >
             Sign out

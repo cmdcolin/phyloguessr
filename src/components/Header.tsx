@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { getCurrentUser, signOut } from '../firebase.ts'
+import { signOut, watchAuth } from '../firebase.ts'
 import OnlinePlayers from './OnlinePlayers.tsx'
 import TreeIcon from './TreeIcon.tsx'
 
@@ -9,11 +9,13 @@ export default function Header() {
   const [signedIn, setSignedIn] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    void getCurrentUser().then(user => {
-      setSignedIn(user !== null)
-    })
-  }, [])
+  useEffect(
+    () =>
+      watchAuth(user => {
+        setSignedIn(user !== null)
+      }),
+    [],
+  )
 
   useEffect(() => {
     if (showMenu) {
@@ -110,7 +112,6 @@ export default function Header() {
                     className="site-hamburger-item"
                     onClick={() => {
                       void signOut().then(() => {
-                        setSignedIn(false)
                         setShowMenu(false)
                       })
                     }}
