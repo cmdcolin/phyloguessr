@@ -17,12 +17,18 @@ import {
   treeNodeToDiagramNode,
   landmarkTaxIds,
   landmarks,
+  pickNFromClade,
+  pickNHardModeDistance,
+  pickThreeFromClade,
+  pickThreeHardMode,
+  pickThreeHardModeDistance,
   unpackTaxonomyData,
 } from './taxonomy.ts'
 
 import type {
   CompactTaxonomyData,
   DiagramNode,
+  SpeciesPoolEntry,
   TaxonomyData,
   TreeNode,
 } from './taxonomy.ts'
@@ -883,5 +889,32 @@ describe('tree-level hints agree with the taxonomy', () => {
       [8793, 'Rheidae'],
     ])
     expect([sharks[0], rheas[0]]).toEqual(['Selachii (shark)', 'Rheiformes'])
+  })
+})
+
+describe('clade pickers', () => {
+  const data = makeMockData()
+  const pool: SpeciesPoolEntry[] = [
+    [21, 'A', 'Species A'],
+    [22, 'B', 'Species B'],
+    [31, 'C', 'Species C'],
+  ]
+
+  it('picks only members of the requested clade', () => {
+    const picks = pickNFromClade(2, 20, pool, data)
+    expect(picks?.map(([id]) => id).toSorted((a, b) => a - b)).toEqual([21, 22])
+    expect(pickNFromClade(3, 20, pool, data)).toBeUndefined()
+    expect(pickThreeFromClade(10, pool, data)).toHaveLength(3)
+    expect(pickThreeFromClade(20, pool, data)).toBeUndefined()
+  })
+
+  it('returns what it can when the pool is smaller than requested', () => {
+    expect(pickThreeHardMode(pool.slice(0, 2), data)).toHaveLength(2)
+  })
+
+  it('falls back when no clade has enough species', () => {
+    const smallPool = pool.slice(0, 2)
+    expect(pickThreeHardModeDistance(smallPool, data).picks).toHaveLength(2)
+    expect(pickNHardModeDistance(2, smallPool, data).picks).toHaveLength(2)
   })
 })

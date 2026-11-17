@@ -290,27 +290,6 @@ export function loadSpeciesPool() {
   return speciesPoolPromise
 }
 
-function isDescendantOf(
-  taxId: number,
-  ancestorId: number,
-  parents: TaxonomyData['parents'],
-) {
-  let current = taxId
-  const seen = new Set<number>()
-  while (current !== 1 && !seen.has(current)) {
-    if (current === ancestorId) {
-      return true
-    }
-    seen.add(current)
-    const parent = parents[String(current)]
-    if (parent === undefined || parent === current) {
-      break
-    }
-    current = parent
-  }
-  return current === ancestorId
-}
-
 export function findTaxId(query: string, data: TaxonomyData) {
   const trimmed = query.trim()
   if (/^\d+$/.test(trimmed)) {
@@ -381,76 +360,63 @@ function genusOrFamily(lin: number[], data: TaxonomyData) {
   return -1
 }
 
-function allDistinctGenera(lineages: number[][], data: TaxonomyData) {
-  const genera = lineages.map(l => getGenus(l, data)).filter(g => g !== -1)
+function hasDistinctGenusOrFamily(
+  picks: SpeciesPoolEntry[],
+  data: TaxonomyData,
+) {
+  const groups = picks.map(([id]) =>
+    genusOrFamily(getLineageFromParents(id, data.parents), data),
+  )
+  return new Set(groups).size === groups.length
+}
+
+function hasDistinctGenera(picks: SpeciesPoolEntry[], data: TaxonomyData) {
+  const genera = picks
+    .map(([id]) => getGenus(getLineageFromParents(id, data.parents), data))
+    .filter(g => g !== -1)
   return new Set(genera).size === genera.length
 }
 
-/** Pick n items at random from arr (without replacement). Assumes arr.length >= n. */
-function randomSampleN<T>(arr: T[], n: number): T[] {
+function randomSampleN<T>(arr: T[], n: number) {
+  const count = Math.min(n, arr.length)
   const indices = new Set<number>()
-  while (indices.size < n) {
+  while (indices.size < count) {
     indices.add(Math.floor(Math.random() * arr.length))
   }
   return [...indices].map(i => arr[i])
 }
 
-function pickFromAncestor(
-  ancestorId: number,
-  pool: SpeciesPoolEntry[],
-  data: TaxonomyData,
+function sampleWithRetries<T>(
+  arr: T[],
+  n: number,
+  attempts: number,
+  accept: (picks: T[]) => boolean,
 ) {
-  const matches: SpeciesPoolEntry[] = []
-  for (let i = 0; i < pool.length; i++) {
-    if (isDescendantOf(pool[i][0], ancestorId, data.parents)) {
-      matches.push(pool[i])
-    }
-  }
-
-  if (matches.length < 3) {
-    return undefined
-  }
-
-  const ancestorRank = data.ranks[String(ancestorId)]
-  const skipDiversityCheck =
-    ancestorRank === 'genus' ||
-    ancestorRank === 'subgenus' ||
-    ancestorRank === 'species group'
-
-  for (let pickAttempt = 0; pickAttempt < 50; pickAttempt++) {
-    const picks = randomSampleN(matches, 3)
-
-    if (skipDiversityCheck) {
-      return picks
-    }
-
-    const lineage0 = getLineageFromParents(picks[0][0], data.parents)
-    const lineage1 = getLineageFromParents(picks[1][0], data.parents)
-    const lineage2 = getLineageFromParents(picks[2][0], data.parents)
-
-    const g0 = genusOrFamily(lineage0, data)
-    const g1 = genusOrFamily(lineage1, data)
-    const g2 = genusOrFamily(lineage2, data)
-
-    if (
-      g0 !== g1 &&
-      g0 !== g2 &&
-      g1 !== g2 &&
-      allDistinctGenera([lineage0, lineage1, lineage2], data)
-    ) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const picks = randomSampleN(arr, n)
+    if (accept(picks)) {
       return picks
     }
   }
-
-  return randomSampleN(matches, 3)
+  return randomSampleN(arr, n)
 }
+
+const lowDiversityRanks = new Set(['genus', 'subgenus', 'species group'])
 
 export function pickThreeFromClade(
   ancestorTaxId: number,
   pool: SpeciesPoolEntry[],
   data: TaxonomyData,
 ) {
-  return pickFromAncestor(ancestorTaxId, pool, data)
+  const matches = getCladeMembers(ancestorTaxId, pool, data)
+  const rank = data.ranks[String(ancestorTaxId)] ?? ''
+  return matches.length < 3
+    ? undefined
+    : lowDiversityRanks.has(rank)
+      ? randomSampleN(matches, 3)
+      : sampleWithRetries(matches, 3, 50, picks =>
+          hasDistinctGenusOrFamily(picks, data),
+        )
 }
 
 const targetRankList = ['family', 'order', 'class', 'phylum'] as const
@@ -486,68 +452,83 @@ interface CladeEntry {
   kingdom: KingdomKey
 }
 
-let cladeIndexCache:
-  | {
-      pool: SpeciesPoolEntry[]
-      byRank: Map<string, CladeEntry[]>
-    }
-  | undefined
+function kingdomOf(lineage: number[]): KingdomKey {
+  return lineage.includes(KINGDOM_IDS.Metazoa)
+    ? 'Metazoa'
+    : lineage.includes(KINGDOM_IDS.Viridiplantae)
+      ? 'Viridiplantae'
+      : lineage.includes(KINGDOM_IDS.Fungi)
+        ? 'Fungi'
+        : 'Other'
+}
 
-function buildCladeIndex(pool: SpeciesPoolEntry[], data: TaxonomyData) {
-  if (cladeIndexCache?.pool === pool) {
-    return cladeIndexCache.byRank
-  }
-
-  const targetRanks = new Set<string>(targetRankList)
-  const cladeCounts = new Map<number, number>()
+function buildPoolIndex(pool: SpeciesPoolEntry[], data: TaxonomyData) {
+  const members = new Map<number, SpeciesPoolEntry[]>()
   const cladeKingdoms = new Map<number, KingdomKey>()
 
-  for (let i = 0; i < pool.length; i++) {
-    const lineage = getLineageFromParents(pool[i][0], data.parents)
-
-    let speciesKingdom: KingdomKey = 'Other'
-    const lineageSet = new Set(lineage)
-    if (lineageSet.has(KINGDOM_IDS.Metazoa)) {
-      speciesKingdom = 'Metazoa'
-    } else if (lineageSet.has(KINGDOM_IDS.Viridiplantae)) {
-      speciesKingdom = 'Viridiplantae'
-    } else if (lineageSet.has(KINGDOM_IDS.Fungi)) {
-      speciesKingdom = 'Fungi'
-    }
-
+  for (const entry of pool) {
+    const lineage = getLineageFromParents(entry[0], data.parents)
+    const kingdom = kingdomOf(lineage)
     for (const id of lineage) {
-      const rank = data.ranks[String(id)]
-      if (rank !== undefined && targetRanks.has(rank)) {
-        cladeCounts.set(id, (cladeCounts.get(id) ?? 0) + 1)
-        if (!cladeKingdoms.has(id)) {
-          cladeKingdoms.set(id, speciesKingdom)
-        }
-      }
-    }
-  }
-
-  const byRank = new Map<string, CladeEntry[]>()
-  for (const r of targetRankList) {
-    byRank.set(r, [])
-  }
-
-  for (const [taxId, count] of cladeCounts) {
-    if (count >= 3) {
-      const rank = data.ranks[String(taxId)] ?? ''
-      const bucket = byRank.get(rank)
+      const bucket = members.get(id)
       if (bucket) {
-        bucket.push({
-          taxId,
-          name: data.names[String(taxId)] ?? `Taxon ${taxId}`,
-          rank,
-          kingdom: cladeKingdoms.get(taxId) ?? 'Other',
-        })
+        bucket.push(entry)
+      } else {
+        members.set(id, [entry])
+        cladeKingdoms.set(id, kingdom)
       }
     }
   }
 
-  cladeIndexCache = { pool, byRank }
-  return byRank
+  const byRank = new Map<string, CladeEntry[]>(
+    targetRankList.map(rank => [rank, []]),
+  )
+  for (const [taxId, entries] of members) {
+    const rank = data.ranks[String(taxId)] ?? ''
+    const bucket = byRank.get(rank)
+    if (bucket && entries.length >= 3) {
+      bucket.push({
+        taxId,
+        name: data.names[String(taxId)] ?? `Taxon ${taxId}`,
+        rank,
+        kingdom: cladeKingdoms.get(taxId) ?? 'Other',
+      })
+    }
+  }
+
+  return { pool, data, members, byRank }
+}
+
+let poolIndexCache: ReturnType<typeof buildPoolIndex> | undefined
+
+function getPoolIndex(pool: SpeciesPoolEntry[], data: TaxonomyData) {
+  const cached = poolIndexCache
+  const index =
+    cached?.pool === pool && cached.data === data
+      ? cached
+      : buildPoolIndex(pool, data)
+  poolIndexCache = index
+  return index
+}
+
+function getCladeMembers(
+  ancestorTaxId: number,
+  pool: SpeciesPoolEntry[],
+  data: TaxonomyData,
+) {
+  return getPoolIndex(pool, data).members.get(ancestorTaxId) ?? []
+}
+
+function nonEmptyRankBuckets(
+  pool: SpeciesPoolEntry[],
+  data: TaxonomyData,
+  minRank: (typeof targetRankList)[number] = targetRankList[0],
+) {
+  const { byRank } = getPoolIndex(pool, data)
+  return targetRankList
+    .slice(targetRankList.indexOf(minRank))
+    .map(rank => ({ rank, clades: byRank.get(rank) ?? [] }))
+    .filter(bucket => bucket.clades.length > 0)
 }
 
 function weightedPickFromBucket(clades: CladeEntry[]) {
@@ -692,28 +673,24 @@ export function pickThreeHardModeDistance(
     }
   }
 
-  const byRank = buildCladeIndex(pool, data)
-  const nonEmptyRanks = targetRankList.filter(
-    r => (byRank.get(r)?.length ?? 0) > 0,
+  const buckets = nonEmptyRankBuckets(pool, data)
+  const totalRankWeight = buckets.reduce(
+    (s, b) => s + (RANK_WEIGHTS[b.rank] ?? 1),
+    0,
   )
 
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const totalRankWeight = nonEmptyRanks.reduce(
-      (s, r) => s + (RANK_WEIGHTS[r] ?? 1),
-      0,
-    )
+  for (let attempt = 0; buckets.length > 0 && attempt < 20; attempt++) {
     let rw = Math.random() * totalRankWeight
-    let rank = nonEmptyRanks[0]
-    for (const r of nonEmptyRanks) {
-      rw -= RANK_WEIGHTS[r] ?? 1
+    let bucket = buckets[0]
+    for (const b of buckets) {
+      rw -= RANK_WEIGHTS[b.rank] ?? 1
       if (rw <= 0) {
-        rank = r
+        bucket = b
         break
       }
     }
-    const bucket = byRank.get(rank)!
-    const clade = weightedPickFromBucket(bucket)
-    const result = pickFromAncestor(clade.taxId, pool, data)
+    const clade = weightedPickFromBucket(bucket.clades)
+    const result = pickThreeFromClade(clade.taxId, pool, data)
     if (result) {
       return { picks: result, clade }
     }
@@ -726,27 +703,9 @@ export function pickThreeHardMode(
   pool: SpeciesPoolEntry[],
   data: TaxonomyData,
 ) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const picks = randomSampleN(pool, 3)
-
-    const lineage0 = getLineageFromParents(picks[0][0], data.parents)
-    const lineage1 = getLineageFromParents(picks[1][0], data.parents)
-    const lineage2 = getLineageFromParents(picks[2][0], data.parents)
-
-    const g0 = genusOrFamily(lineage0, data)
-    const g1 = genusOrFamily(lineage1, data)
-    const g2 = genusOrFamily(lineage2, data)
-
-    if (
-      g0 !== g1 &&
-      g0 !== g2 &&
-      g1 !== g2 &&
-      allDistinctGenera([lineage0, lineage1, lineage2], data)
-    ) {
-      return picks
-    }
-  }
-  return randomSampleN(pool, 3)
+  return sampleWithRetries(pool, 3, 100, picks =>
+    hasDistinctGenusOrFamily(picks, data),
+  )
 }
 
 const rankScore: Partial<Record<string, number>> = {
@@ -817,37 +776,23 @@ export function pickNFromClade(
   pool: SpeciesPoolEntry[],
   data: TaxonomyData,
 ) {
-  const matches: SpeciesPoolEntry[] = []
-  for (let i = 0; i < pool.length; i++) {
-    if (isDescendantOf(pool[i][0], ancestorTaxId, data.parents)) {
-      matches.push(pool[i])
-    }
-  }
-  if (matches.length < count) {
-    return undefined
-  }
+  const matches = getCladeMembers(ancestorTaxId, pool, data)
+  return matches.length < count
+    ? undefined
+    : sampleWithRetries(matches, count, 50, picks =>
+        hasDistinctGenera(picks, data),
+      )
+}
 
-  for (let pickAttempt = 0; pickAttempt < 50; pickAttempt++) {
-    const picks = randomSampleN(matches, count)
+function pairClosenessScores(picks: SpeciesPoolEntry[], data: TaxonomyData) {
+  return getAllPairLcas(
+    picks.map(([id]) => id),
+    data,
+  ).map(p => lcaClosenessScore(p.lca, data))
+}
 
-    const genera = new Set<number>()
-    let duplicate = false
-    for (const pick of picks) {
-      const g = getGenus(getLineageFromParents(pick[0], data.parents), data)
-      if (g !== -1) {
-        if (genera.has(g)) {
-          duplicate = true
-          break
-        }
-        genera.add(g)
-      }
-    }
-    if (!duplicate) {
-      return picks
-    }
-  }
-
-  return randomSampleN(matches, count)
+function hasUniqueClosestPair(scores: number[]) {
+  return scores.length >= 2 && scores[0] !== scores[1]
 }
 
 export function pickNHardModeDistance(
@@ -856,44 +801,18 @@ export function pickNHardModeDistance(
   data: TaxonomyData,
   minRank?: 'family' | 'order' | 'class' | 'phylum',
 ): HardModeResult {
-  const byRank = buildCladeIndex(pool, data)
-  const minRankIdx = minRank ? targetRankList.indexOf(minRank) : 0
-  const nonEmptyRanks = targetRankList.filter(
-    (r, i) => i >= minRankIdx && (byRank.get(r)?.length ?? 0) > 0,
-  )
+  const buckets = nonEmptyRankBuckets(pool, data, minRank)
 
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const rank = nonEmptyRanks[Math.floor(Math.random() * nonEmptyRanks.length)]
-    const bucket = byRank.get(rank)!
-    const clade = bucket[Math.floor(Math.random() * bucket.length)]
-
-    const matches: SpeciesPoolEntry[] = []
-    for (let i = 0; i < pool.length; i++) {
-      if (isDescendantOf(pool[i][0], clade.taxId, data.parents)) {
-        matches.push(pool[i])
-      }
-    }
-    if (matches.length < count) {
-      continue
-    }
-
+  for (let attempt = 0; buckets.length > 0 && attempt < 20; attempt++) {
+    const { clades } = buckets[Math.floor(Math.random() * buckets.length)]
+    const clade = clades[Math.floor(Math.random() * clades.length)]
     const result = pickNFromClade(count, clade.taxId, pool, data)
     if (result) {
-      const taxIds = result.map(r => r[0])
-      const pairs = getAllPairLcas(taxIds, data)
-      if (pairs.length < 2) {
-        continue
-      }
+      const scores = pairClosenessScores(result, data)
       if (
-        lcaClosenessScore(pairs[0].lca, data) ===
-        lcaClosenessScore(pairs[1].lca, data)
+        hasUniqueClosestPair(scores) &&
+        new Set(scores).size >= Math.min(4, scores.length)
       ) {
-        continue
-      }
-      const distinctScores = new Set(
-        pairs.map(p => lcaClosenessScore(p.lca, data)),
-      )
-      if (distinctScores.size >= Math.min(4, pairs.length)) {
         return { picks: result, clade }
       }
     }
@@ -901,16 +820,8 @@ export function pickNHardModeDistance(
 
   for (let attempt = 0; attempt < 10; attempt++) {
     const result = pickNFromClade(count, 1, pool, data)
-    if (result) {
-      const taxIds = result.map(r => r[0])
-      const pairs = getAllPairLcas(taxIds, data)
-      if (
-        pairs.length >= 2 &&
-        lcaClosenessScore(pairs[0].lca, data) !==
-          lcaClosenessScore(pairs[1].lca, data)
-      ) {
-        return { picks: result }
-      }
+    if (result && hasUniqueClosestPair(pairClosenessScores(result, data))) {
+      return { picks: result }
     }
   }
 
