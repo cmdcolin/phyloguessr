@@ -1,5 +1,3 @@
-import { capitalize } from './format.ts'
-
 type TaxonHeader = { type: 'header'; label: string }
 type TaxonItem = {
   type: 'item'
@@ -300,33 +298,3 @@ export const DISPLAY_TREE: DisplayEntry[] = (() => {
   }
   return result
 })()
-
-export const FEATURED_CLADES = CLADE_TREE.filter(
-  (e): e is TaxonItem & { emoji: string } =>
-    e.type === 'item' && e.emoji !== undefined,
-)
-
-const CLADE_PRESETS = CLADE_TREE.filter(
-  (e): e is TaxonItem => e.type === 'item',
-).map(e => [e.id, e.label, e.name] as const)
-
-export function formatModeKey(key: string) {
-  if (key === 'easy') {
-    return 'Easy'
-  }
-  if (key === 'tricky') {
-    return 'Tricky'
-  }
-  if (key === 'random') {
-    return 'Random'
-  }
-  if (key.startsWith('random:')) {
-    const id = key.slice(7)
-    const preset = CLADE_PRESETS.find(([presetId]) => presetId === id)
-    if (preset) {
-      return capitalize(preset[1])
-    }
-    return id
-  }
-  return key
-}

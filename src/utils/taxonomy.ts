@@ -1,6 +1,8 @@
 import cladeHints from '../data/clade-hints.json'
 import { shuffled } from './format.ts'
 
+import type { Organism } from '../data/organisms.ts'
+
 export interface LcaResult {
   taxId: number
   name: string
@@ -73,50 +75,37 @@ export interface HardModeResult {
   clade?: { taxId: number; name: string; rank: string }
 }
 
+export function poolEntryToOrganism(
+  [ncbiTaxId, commonName, scientificName, imageUrl]: SpeciesPoolEntry,
+  group: string,
+): Organism {
+  return {
+    commonName,
+    scientificName,
+    ncbiTaxId,
+    wikiTitle: scientificName.replace(/ /g, '_'),
+    group,
+    imageUrl,
+  }
+}
+
 export function resolveOrganism(
   taxId: number,
-  knownOrganisms: {
-    ncbiTaxId: number
-    commonName: string
-    scientificName: string
-    wikiTitle: string
-    group: string
-    imageUrl?: string
-  }[],
+  knownOrganisms: Organism[],
   pool: SpeciesPoolEntry[] | null,
   data: TaxonomyData | null,
 ) {
   const known = knownOrganisms.find(o => o.ncbiTaxId === taxId)
-  if (known) {
-    return known
-  }
-  if (pool) {
-    const entry = pool.find(([id]) => id === taxId)
-    if (entry) {
-      const [, commonName, scientificName, imageUrl] = entry
-      return {
-        commonName,
-        scientificName,
-        ncbiTaxId: taxId,
-        wikiTitle: scientificName.replace(/ /g, '_'),
-        group: 'shared',
-        imageUrl,
-      }
-    }
-  }
-  if (data) {
-    const name = data.names[String(taxId)]
-    if (name !== undefined) {
-      return {
-        commonName: name,
-        scientificName: name,
-        ncbiTaxId: taxId,
-        wikiTitle: name.replace(/ /g, '_'),
-        group: 'shared',
-      }
-    }
-  }
-  return null
+  const entry = known ? undefined : pool?.find(([id]) => id === taxId)
+  const name = data?.names[String(taxId)]
+  return (
+    known ??
+    (entry
+      ? poolEntryToOrganism(entry, 'shared')
+      : name === undefined
+        ? null
+        : poolEntryToOrganism([taxId, name, name], 'shared'))
+  )
 }
 
 export function getLineageFromParents(

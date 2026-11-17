@@ -23,9 +23,3 @@ export function formatRank(rank: string) {
   }
   return rank
 }
-
-export interface MrcaInfo {
-  taxId: number
-  name: string
-  rank: string
-}
