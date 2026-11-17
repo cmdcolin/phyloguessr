@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { getOnlineCount, watchAuth } from '../firebase.ts'
+import { getOnlineCount, watchPresenceWrites } from '../firebase.ts'
 
 export default function OnlinePlayers() {
   const [count, setCount] = useState(0)
@@ -9,8 +9,9 @@ export default function OnlinePlayers() {
     const poll = () => {
       getOnlineCount().then(setCount).catch(console.error)
     }
+    poll()
     const id = setInterval(poll, 30_000)
-    const unwatch = watchAuth(poll)
+    const unwatch = watchPresenceWrites(poll)
     return () => {
       clearInterval(id)
       unwatch()

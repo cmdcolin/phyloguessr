@@ -44,11 +44,26 @@ let heartbeatId: ReturnType<typeof setInterval> | null = null
 let visibilityHandler: (() => void) | null = null
 let lastPresenceWrite = 0
 
+const presenceListeners = new Set<() => void>()
+
 function writePresence(uid: string) {
   lastPresenceWrite = Date.now()
   return setDoc(doc(presenceRef, uid), {
     lastSeen: lastPresenceWrite,
-  } satisfies PresenceEntry).catch(console.error)
+  } satisfies PresenceEntry)
+    .then(() => {
+      for (const listener of presenceListeners) {
+        listener()
+      }
+    })
+    .catch(console.error)
+}
+
+export function watchPresenceWrites(onWrite: () => void) {
+  presenceListeners.add(onWrite)
+  return () => {
+    presenceListeners.delete(onWrite)
+  }
 }
 
 function startPresence(uid: string) {
@@ -85,17 +100,15 @@ const authListeners = new Set<AuthListener>()
 let settledAuth: { user: User | null } | undefined
 
 onAuthStateChanged(auth, user => {
-  if (!user) {
+  settledAuth = { user }
+  for (const listener of authListeners) {
+    listener(user)
+  }
+  if (user) {
+    void startPresence(user.uid)
+  } else {
     stopPresence()
   }
-  void (user ? startPresence(user.uid) : Promise.resolve()).then(() => {
-    if (auth.currentUser === user) {
-      settledAuth = { user }
-      for (const listener of authListeners) {
-        listener(user)
-      }
-    }
-  })
 })
 
 export function watchAuth(onUser: AuthListener) {
