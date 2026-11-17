@@ -5,34 +5,37 @@
 // 1. Build taxonomy (NCBI + OTL) — generates parents.json and raw species-pool.json
 // 2. Import jb2hubs images (if ~/src/jb2hubs exists) — populates image cache
 // 3. Validate pool images — filters pool to species with images, embeds URLs
-// 4. Embed organism images — adds image URLs to easy-mode organisms.ts
-// 5. Run tests
-// 6. Build site
+// 3b. Enrich common names from Wikipedia
+// 4. Embed organism images — adds image URLs to src/data/organisms/*.json
+// 5. Build easy-scenarios.json from scenarios/*.json
+// 5b. Graft curated/scenario taxIds missing from parents.json (needs step 5)
+// 5c. Split taxonomy into parents-easy.json (needs steps 5 and 5b)
+// 6. Run tests
+// 7. Build site
 //
 // Usage:
 //   node scripts/update-all.mjs              # full pipeline
 //   node scripts/update-all.mjs --skip-taxonomy   # skip slow taxonomy rebuild
 //   node scripts/update-all.mjs --refresh    # re-check stale image URLs (90+ days)
 
-import { execSync, spawnSync } from 'child_process'
+import { spawnSync } from 'child_process'
 import { existsSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { join } from 'path'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(__dirname, '..')
+import { ROOT } from './lib/paths.mjs'
+
 const JB2HUBS = join(process.env.HOME, 'src', 'jb2hubs')
 
 const args = process.argv.slice(2)
 const skipTaxonomy = args.includes('--skip-taxonomy')
 const refresh = args.includes('--refresh')
 
-function run(label, command) {
+function run(label, command, commandArgs) {
   console.log(`\n${'='.repeat(60)}`)
   console.log(`  ${label}`)
   console.log(`${'='.repeat(60)}\n`)
 
-  const result = spawnSync('node', command.split(' '), {
+  const result = spawnSync(command, commandArgs, {
     cwd: ROOT,
     stdio: 'inherit',
     env: process.env,
@@ -44,29 +47,20 @@ function run(label, command) {
   }
 }
 
-function runShell(label, command) {
-  console.log(`\n${'='.repeat(60)}`)
-  console.log(`  ${label}`)
-  console.log(`${'='.repeat(60)}\n`)
-
-  try {
-    execSync(command, { cwd: ROOT, stdio: 'inherit' })
-  } catch (err) {
-    console.error(`\nFailed: ${label}`)
-    process.exit(err.status || 1)
-  }
+function runScript(label, script, scriptArgs = []) {
+  run(label, 'node', [join('scripts', script), ...scriptArgs])
 }
 
 // Step 1: Build taxonomy
 if (skipTaxonomy) {
   console.log('\nSkipping taxonomy build (--skip-taxonomy)')
 } else {
-  run('Step 1: Build taxonomy (NCBI + OTL)', 'scripts/build-taxonomy.mjs')
+  runScript('Step 1: Build taxonomy (NCBI + OTL)', 'build-taxonomy.mjs')
 }
 
 // Step 2a: Import jb2hubs images (optional)
 if (existsSync(JB2HUBS)) {
-  run('Step 2a: Import jb2hubs images', 'scripts/import-jb2hubs-images.mjs')
+  runScript('Step 2a: Import jb2hubs images', 'import-jb2hubs-images.mjs')
 } else {
   console.log('\nSkipping jb2hubs import (~/src/jb2hubs not found)')
 }
@@ -75,32 +69,38 @@ if (existsSync(JB2HUBS)) {
 const wikidataSupp = join(ROOT, '.taxonomy-build', 'wikidata-supplement.json')
 if (!existsSync(wikidataSupp)) {
   console.log(
-    '\nNo Wikidata supplement found. Run: node scripts/import-wikidata-images.mjs',
+    '\nNo Wikidata supplement found. Run: pnpm import-wikidata-images',
   )
 }
 
 // Step 3: Validate pool images
-const validateArgs =
-  'scripts/validate-pool-images.mjs' + (refresh ? ' --refresh' : '')
-run('Step 3: Validate pool images & embed URLs', validateArgs)
+runScript(
+  'Step 3: Validate pool images & embed URLs',
+  'validate-pool-images.mjs',
+  refresh ? ['--refresh'] : [],
+)
 
 // Step 3b: Enrich common names from Wikipedia
-run(
+runScript(
   'Step 3b: Enrich common names from Wikipedia',
-  'scripts/enrich-wikipedia-names.mjs' + (refresh ? ' --refresh' : ''),
+  'enrich-wikipedia-names.mjs',
+  refresh ? ['--refresh'] : [],
 )
 
 // Step 4: Embed organism images for easy mode
-run(
+runScript(
   'Step 4: Embed easy-mode organism images',
-  'scripts/embed-organism-images.mjs',
+  'embed-organism-images.mjs',
 )
 
-// Step 5: Split taxonomy for easy mode
-run('Step 5: Split taxonomy for easy mode', 'scripts/split-taxonomy.mjs')
+// Step 5: Build easy-scenarios.json from scenarios/ source files
+runScript('Step 5: Build easy-scenarios bundle', 'build-easy-scenarios.mjs')
 
-// Step 5b: Build easy-scenarios.json from scenarios/ source files
-run('Step 5b: Build easy-scenarios bundle', 'scripts/build-easy-scenarios.mjs')
+// Step 5b: Graft curated and scenario taxIds missing from parents.json
+runScript('Step 5b: Patch curated taxonomy', 'patch-curated-taxonomy.mjs')
+
+// Step 5c: Split taxonomy for easy mode (reads the bundle and patched tree)
+runScript('Step 5c: Split taxonomy for easy mode', 'split-taxonomy.mjs')
 
 // Step 5c: Build tree-level hints from the taxonomy, scenarios and Wikidata
 run(
@@ -109,10 +109,10 @@ run(
 )
 
 // Step 6: Run tests
-runShell('Step 6: Run tests', 'npx vitest run')
+run('Step 6: Run tests', 'pnpm', ['test'])
 
 // Step 7: Build site
-runShell('Step 7: Build site', 'npx astro build')
+run('Step 7: Build site', 'pnpm', ['astro', 'build'])
 
 console.log(`\n${'='.repeat(60)}`)
 console.log('  All steps completed successfully!')

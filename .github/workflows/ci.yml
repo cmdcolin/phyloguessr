@@ -27,6 +27,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Scenario bundle is up to date
+        run: |
+          pnpm build-easy-scenarios
+          git diff --exit-code public/taxonomy/easy-scenarios.json
+
       - name: Type check
         run: pnpm typecheck
 

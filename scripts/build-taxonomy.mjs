@@ -320,7 +320,7 @@ const WIKIDATA_SUPPLEMENT_PATH = join(WORK_DIR, 'wikidata-supplement.json')
 function loadWikidataSupplement(ncbiParents) {
   if (!existsSync(WIKIDATA_SUPPLEMENT_PATH)) {
     console.log('  Wikidata supplement not found, skipping')
-    console.log('  Run: node scripts/import-wikidata-images.mjs')
+    console.log('  Run: pnpm import-wikidata-images')
     return []
   }
   console.log('Loading Wikidata supplement...')
