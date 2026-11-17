@@ -1,22 +1,39 @@
 rules_version = '2';
 
+// One collection lives in this project: `presence`, a heartbeat document per
+// signed-in player that feeds the "N online" counter in the header.
+// `pnpm firebase-deploy` sends this file.
+//
+// Default deny: this file grants access to `presence/{uid}` and nothing else.
+// Any other collection, including one added later without a rule of its own,
+// is denied.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /presence/{uid} {
-      allow read: if true;
-      allow create, update: if request.auth != null
-                            && request.auth.uid == uid;
-      allow delete: if request.auth != null
-                    && request.auth.uid == uid;
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
     }
-    match /users/{uid} {
+
+    // A presence document is only a timestamp: no name, email or other profile
+    // data, so the collection is safe for anyone to read. The document id is
+    // the Firebase uid, which identifies nobody outside this app.
+    //
+    // The cap on `lastSeen` stops a player stamping a far-future time and
+    // counting as online indefinitely. The minute of slack absorbs clock skew
+    // between the browser and the server.
+    function isValidPresence() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['lastSeen'])
+             && data.lastSeen is int
+             && data.lastSeen <= request.time.toMillis() + 60000;
+    }
+
+    match /presence/{uid} {
+      // `list` is needed as well as `get`: the counter is a count() over a
+      // `lastSeen > cutoff` query, which reads across every player's document.
       allow read: if true;
-      allow create, update: if request.auth != null
-                            && request.auth.uid == uid
-                            && request.resource.data.displayName is string
-                            && request.resource.data.displayName.size() <= 30;
-      allow delete: if request.auth != null
-                    && request.auth.uid == uid;
+      allow create, update: if isOwner(uid) && isValidPresence();
+      // Signing out deletes the player's own document.
+      allow delete: if isOwner(uid);
     }
   }
 }

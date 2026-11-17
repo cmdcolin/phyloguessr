@@ -33,14 +33,14 @@ import '../index.css'
       <h3>Account data</h3>
       <p>
         If you choose to log in, we use Firebase Authentication to manage your
-        account. We store your display name and a user identifier to show you as
-        an online player. Your game history is stored locally in your browser
-        and is not sent to our servers.
+        account. Your game history is stored locally in your browser and is not
+        sent to our servers.
       </p>
       <p>
-        We use Firebase to track presence data (e.g. how many people are
-        currently online). Logged-in users appear by display name; this data is
-        not shared beyond the online count shown in the app.
+        While you are logged in, we store the time you were last active under
+        your Firebase user identifier, so the app can show how many players are
+        online. We do not store your name or email address with it, and the
+        record is deleted when you sign out.
       </p>
 
       <h3>Cookies</h3>
