@@ -1,30 +1,28 @@
-const gbifKeyCache = new Map<string, number | null>()
+const gbifKeyCache = new Map<string, Promise<number | null>>()
 
-export async function getGbifTaxonKey(scientificName: string) {
-  const cached = gbifKeyCache.get(scientificName)
-  if (cached !== undefined) {
-    return cached
+async function fetchGbifTaxonKey(scientificName: string) {
+  const res = await fetch(
+    `https://api.gbif.org/v1/species/match?name=${encodeURIComponent(scientificName)}`,
+  )
+  if (!res.ok) {
+    throw new Error(`GBIF species match failed: ${res.status}`)
   }
-  try {
-    const res = await fetch(
-      `https://api.gbif.org/v1/species/match?name=${encodeURIComponent(scientificName)}`,
-    )
-    if (!res.ok) {
-      gbifKeyCache.set(scientificName, null)
+  const data: unknown = await res.json()
+  return typeof data === 'object' &&
+    data !== null &&
+    'usageKey' in data &&
+    typeof data.usageKey === 'number'
+    ? data.usageKey
+    : null
+}
+
+export function getGbifTaxonKey(scientificName: string) {
+  const promise =
+    gbifKeyCache.get(scientificName) ??
+    fetchGbifTaxonKey(scientificName).catch(() => {
+      gbifKeyCache.delete(scientificName)
       return null
-    }
-    const data: unknown = await res.json()
-    const key =
-      typeof data === 'object' &&
-      data !== null &&
-      'usageKey' in data &&
-      typeof data.usageKey === 'number'
-        ? data.usageKey
-        : null
-    gbifKeyCache.set(scientificName, key)
-    return key
-  } catch {
-    gbifKeyCache.set(scientificName, null)
-    return null
-  }
+    })
+  gbifKeyCache.set(scientificName, promise)
+  return promise
 }
