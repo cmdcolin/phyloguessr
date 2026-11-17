@@ -1,33 +1,13 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { getGbifTaxonKey } from '../api/gbif.ts'
+import { MAP_LAYERS } from './SpeciesMap.tsx'
 
 import type { Organism } from '../data/organisms.ts'
 import type L from 'leaflet'
 
-interface TileMode {
-  style: string
-  params: string
-}
-
-const TILE_CONFIG: TileMode = {
-  style: 'classic.poly',
-  params: '&bin=square&squareSize=32',
-}
-
-function createTileLayer(
-  leaflet: typeof L,
-  taxonKey: number,
-  style: string,
-  extraParams: string,
-) {
-  const url = `https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png?taxonKey=${taxonKey}&style=${style}${extraParams}`
+function createTileLayer(leaflet: typeof L, taxonKey: number, style: string) {
+  const url = `https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png?taxonKey=${taxonKey}&style=${style}&bin=square&squareSize=32`
   return leaflet.tileLayer(url, {
     opacity: 0.7,
     maxZoom: 10,
@@ -46,14 +26,13 @@ export default function InteractiveMap({
   const speciesLayersRef = useRef<L.GridLayer[]>([])
   const [resolvedKeys, setResolvedKeys] = useState<(number | null)[]>([])
   const onMapReadyRef = useRef(onMapReady)
+  const organismsRef = useRef(organisms)
   useLayoutEffect(() => {
     onMapReadyRef.current = onMapReady
-  }, [onMapReady])
+    organismsRef.current = organisms
+  }, [onMapReady, organisms])
 
-  const taxIdKey = useMemo(
-    () => organisms.map(o => o.ncbiTaxId).join(','),
-    [organisms],
-  )
+  const taxIdKey = organisms.map(o => o.ncbiTaxId).join(',')
 
   const leafletRef = useRef<typeof L | null>(null)
 
@@ -73,11 +52,6 @@ export default function InteractiveMap({
         return null
       }
       leafletRef.current = leaflet
-
-      if (leafletMapRef.current) {
-        leafletMapRef.current.remove()
-        leafletMapRef.current = null
-      }
 
       const map = leaflet.map(mapRef.current, {
         center: [0, 0],
@@ -101,12 +75,9 @@ export default function InteractiveMap({
         )
         .addTo(map)
 
-      const keys: (number | null)[] = []
-      for (let i = 0; i < organisms.length; i++) {
-        const key = await getGbifTaxonKey(organisms[i].scientificName)
-        keys.push(key)
-      }
-      return keys
+      return Promise.all(
+        organismsRef.current.map(o => getGbifTaxonKey(o.scientificName)),
+      )
     }
 
     void init().then(keys => {
@@ -123,7 +94,7 @@ export default function InteractiveMap({
       }
       speciesLayersRef.current = []
     }
-  }, [organisms, taxIdKey])
+  }, [taxIdKey])
 
   useEffect(() => {
     const map = leafletMapRef.current
@@ -135,20 +106,17 @@ export default function InteractiveMap({
     for (const layer of speciesLayersRef.current) {
       map.removeLayer(layer)
     }
-    speciesLayersRef.current = []
-
-    for (let i = 0; i < resolvedKeys.length; i++) {
-      const key = resolvedKeys[i]
-      if (key !== null) {
-        const layer = createTileLayer(
-          leaflet,
-          key,
-          TILE_CONFIG.style,
-          TILE_CONFIG.params,
-        ).addTo(map)
-        speciesLayersRef.current.push(layer)
-      }
-    }
+    speciesLayersRef.current = resolvedKeys.flatMap((key, i) =>
+      key === null
+        ? []
+        : [
+            createTileLayer(
+              leaflet,
+              key,
+              MAP_LAYERS[i % MAP_LAYERS.length].gbifStyle,
+            ).addTo(map),
+          ],
+    )
   }, [resolvedKeys])
 
   return <div ref={mapRef} className="species-interactive-map" />

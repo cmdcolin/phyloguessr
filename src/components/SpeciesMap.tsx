@@ -8,7 +8,13 @@ import type { Difficulty } from './gameUtils.ts'
 
 const InteractiveMap = lazy(() => import('./InteractiveMap.tsx'))
 
-export const MAP_COLORS = ['#e07020', '#2070d0', '#20a050']
+export const MAP_LAYERS = [
+  { color: '#ff6348', gbifStyle: 'orange.marker' },
+  { color: '#21a0ff', gbifStyle: 'blue.marker' },
+  { color: '#4d7c40', gbifStyle: 'green.poly' },
+]
+
+export const MAP_COLORS = MAP_LAYERS.map(layer => layer.color)
 
 export default function SpeciesMap({
   organisms,
