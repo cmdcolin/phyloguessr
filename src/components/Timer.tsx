@@ -14,17 +14,17 @@ export default function Timer({
   })
 
   useEffect(() => {
+    let remaining = duration
     const interval = setInterval(() => {
-      setTimeLeft(prev => Math.max(0, prev - 1000))
+      remaining = Math.max(0, remaining - 1000)
+      setTimeLeft(remaining)
+      if (remaining === 0) {
+        clearInterval(interval)
+        onExpireRef.current()
+      }
     }, 1000)
     return () => clearInterval(interval)
-  }, [])
-
-  useEffect(() => {
-    if (timeLeft <= 0) {
-      onExpireRef.current()
-    }
-  }, [timeLeft])
+  }, [duration])
 
   const seconds = Math.ceil(timeLeft / 1000)
   const fraction = timeLeft / duration

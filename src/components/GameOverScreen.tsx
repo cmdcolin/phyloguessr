@@ -1,4 +1,4 @@
-import { MAX_POINTS, TOTAL_QUESTIONS } from '../utils/scoring.ts'
+import { MAX_POINTS } from '../utils/scoring.ts'
 
 export interface RoundResult {
   correct: boolean
@@ -15,8 +15,9 @@ export default function GameOverScreen({
   roundResults: RoundResult[]
   onPlayAgain: () => void
 }) {
-  const maxPossible = TOTAL_QUESTIONS * MAX_POINTS
-  const percentage = Math.round((totalScore / maxPossible) * 100)
+  const maxPossible = roundResults.length * MAX_POINTS
+  const percentage =
+    maxPossible > 0 ? Math.round((totalScore / maxPossible) * 100) : 0
 
   return (
     <div className="game-over">

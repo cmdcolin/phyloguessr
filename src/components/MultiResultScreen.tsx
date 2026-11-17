@@ -40,7 +40,6 @@ interface MultiResultScreenProps {
   taxonomyData: TaxonomyData
   shareUrl: string
   onPlayAgain: () => void
-  timedOut?: boolean
   questionLabel?: string
 }
 
@@ -53,8 +52,6 @@ function PairTable({
   organisms: Organism[]
   userPair: PairRanking
 }) {
-  const byOrg = (taxId: number) => organisms.find(o => o.ncbiTaxId === taxId)
-
   return (
     <div className="multi-pair-table-wrapper">
       <table className="multi-pair-table">
@@ -69,8 +66,8 @@ function PairTable({
           {allPairs.map((pair, idx) => {
             const isUser =
               pair.taxIdA === userPair.taxIdA && pair.taxIdB === userPair.taxIdB
-            const orgA = byOrg(pair.taxIdA)
-            const orgB = byOrg(pair.taxIdB)
+            const orgA = organisms[pair.i]
+            const orgB = organisms[pair.j]
             return (
               <tr
                 key={`${pair.taxIdA}-${pair.taxIdB}`}
@@ -78,8 +75,8 @@ function PairTable({
               >
                 <td className="multi-pair-rank">{idx + 1}</td>
                 <td>
-                  {capitalize(orgA?.commonName ?? '?')} &amp;{' '}
-                  {capitalize(orgB?.commonName ?? '?')}
+                  {capitalize(orgA.commonName)} &amp;{' '}
+                  {capitalize(orgB.commonName)}
                 </td>
                 <td className="multi-pair-lca">
                   <TaxLink name={pair.lca.name} taxId={pair.lca.taxId} /> (
@@ -270,14 +267,13 @@ export default function MultiResultScreen({
   taxonomyData,
   shareUrl,
   onPlayAgain,
-  timedOut = false,
   questionLabel,
 }: MultiResultScreenProps) {
   const { score, rank, totalPairs, userPair, bestPair, organisms } = result
-  const userOrgA = organisms.find(o => o.ncbiTaxId === userPair.taxIdA)!
-  const userOrgB = organisms.find(o => o.ncbiTaxId === userPair.taxIdB)!
-  const bestOrgA = organisms.find(o => o.ncbiTaxId === bestPair.taxIdA)!
-  const bestOrgB = organisms.find(o => o.ncbiTaxId === bestPair.taxIdB)!
+  const userOrgA = organisms[userPair.i]
+  const userOrgB = organisms[userPair.j]
+  const bestOrgA = organisms[bestPair.i]
+  const bestOrgB = organisms[bestPair.j]
   const orgTaxIds = new Set(organisms.map(o => o.ncbiTaxId))
   const orgNames = new Map(organisms.map(o => [o.ncbiTaxId, o.commonName]))
   const rawTree = buildTreeFromLineages(organisms, {}, undefined, taxonomyData)
@@ -292,9 +288,9 @@ export default function MultiResultScreen({
         </div>
       )}
       <div
-        className={`result-banner ${timedOut ? 'wrong' : rank === 1 ? 'correct' : score >= 50 ? 'debated' : 'wrong'}`}
+        className={`result-banner ${rank === 1 ? 'correct' : score >= 50 ? 'debated' : 'wrong'}`}
       >
-        {timedOut ? "Time's up!" : rank === 1 ? 'Perfect!' : `${score} points`}
+        {rank === 1 ? 'Perfect!' : `${score} points`}
         <ShareButton url={shareUrl} />
       </div>
 

@@ -32,9 +32,8 @@ interface ResultScreenProps {
   activelyDebated?: boolean
   shareUrl: string
   onPlayAgain: () => void
-  score?: number
+  score: number
   questionLabel?: string
-  timedOut?: boolean
 }
 
 function FunFactSources({
@@ -198,7 +197,6 @@ export default function ResultScreen({
   onPlayAgain,
   score,
   questionLabel,
-  timedOut = false,
 }: ResultScreenProps) {
   return (
     <div className="result-screen">
@@ -206,18 +204,14 @@ export default function ResultScreen({
         <div className="result-question-label">{questionLabel}</div>
       )}
       <div
-        className={`result-banner ${timedOut ? 'wrong' : activelyDebated ? 'debated' : correct ? 'correct' : 'wrong'}`}
+        className={`result-banner ${activelyDebated ? 'debated' : correct ? 'correct' : 'wrong'}`}
       >
-        {timedOut
-          ? "Time's up!"
-          : activelyDebated
-            ? 'Actively Debated!'
-            : correct
-              ? 'Correct!'
-              : 'Not quite!'}
-        {score !== undefined && (
-          <span className="result-score">+{score} pts</span>
-        )}
+        {activelyDebated
+          ? 'Actively Debated!'
+          : correct
+            ? 'Correct!'
+            : 'Not quite!'}
+        <span className="result-score">+{score} pts</span>
         <ShareButton url={shareUrl} />
       </div>
 

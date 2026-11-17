@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { shuffled } from '../utils/format.ts'
-import { TOTAL_QUESTIONS } from '../utils/scoring.ts'
+import { TOTAL_QUESTIONS, calculateMultiScore } from '../utils/scoring.ts'
 import {
   findTaxId,
   getAllPairLcas,
@@ -280,11 +280,7 @@ export default function MultiGame() {
       p => lcaClosenessScore(p.lca, taxonomyData) > userScore,
     ).length
     const rank = betterCount + 1
-    const t =
-      allPairs.length <= 1
-        ? 1
-        : (allPairs.length - rank) / (allPairs.length - 1)
-    const score = Math.round(t * t * 100 * (hintUsed ? 0.5 : 1))
+    const score = calculateMultiScore(rank, allPairs.length, hintUsed)
 
     const resultData: MultiResultData = {
       score,
