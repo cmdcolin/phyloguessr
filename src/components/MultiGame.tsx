@@ -23,6 +23,7 @@ import {
   parseSharedIds,
   resolveOrganism,
   toggleSelect,
+  updateUrlWithQuestion,
 } from './gameUtils.ts'
 import Header from './Header.tsx'
 import MultiResultScreen from './MultiResultScreen.tsx'
@@ -176,7 +177,7 @@ export default function MultiGame() {
     recordCombo(finalOrgs)
     const shuffledOrgs = shuffled(finalOrgs)
     setOrganisms(shuffledOrgs)
-    history.pushState(null, '', buildShareUrl(shuffledOrgs))
+    updateUrlWithQuestion(shuffledOrgs)
     setState('selecting')
   }, [
     taxonomyData,
@@ -241,29 +242,6 @@ export default function MultiGame() {
       void startRound()
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
-
-  useEffect(() => {
-    const handler = () => {
-      const sharedIds = parseSharedIds()
-      if (sharedIds) {
-        const orgs: Organism[] = []
-        for (const id of sharedIds) {
-          const org = resolveOrganism(id, speciesPool, taxonomyData)
-          if (org) {
-            orgs.push(org)
-          }
-        }
-        if (orgs.length === sharedIds.length) {
-          setOrganisms(orgs)
-          setResult(null)
-          setSelected([])
-          setState('selecting')
-        }
-      }
-    }
-    window.addEventListener('popstate', handler)
-    return () => window.removeEventListener('popstate', handler)
-  }, [taxonomyData, speciesPool])
 
   const handleHint = useCallback(async () => {
     if (hintUsed) {
@@ -346,6 +324,12 @@ export default function MultiGame() {
     void startRound()
   }, [startRound])
 
+  const handleRetry = () => {
+    history.replaceState(null, '', buildRetryUrl())
+    setSelected([])
+    setState('selecting')
+  }
+
   return (
     <div className="game">
       <Header />
@@ -391,7 +375,7 @@ export default function MultiGame() {
             key={questionNumber}
             duration={60000}
             onExpire={() => {
-              history.pushState(null, '', buildTimedOutUrl())
+              history.replaceState(null, '', buildTimedOutUrl())
               setState('timedOut')
             }}
           />
@@ -459,9 +443,7 @@ export default function MultiGame() {
         <div className="timed-out">
           <div className="result-banner wrong">Time's up!</div>
           <div className="selecting-actions">
-            <a className="btn btn-primary" href={buildRetryUrl()}>
-              Try Again
-            </a>
+            <Button onClick={handleRetry}>Try Again</Button>
             <SkipButton
               onClick={() => {
                 void startRound()

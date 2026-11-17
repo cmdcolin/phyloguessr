@@ -155,193 +155,209 @@ export default function Game({ mode }: { mode: GameMode }) {
   const { seenCombos, recordCombo, clearSeenCombos } =
     useSeenCombos('phyloSeenCombos')
 
-  const startRound = useCallback(async () => {
-    setState('loading')
-    setLoadingAction(undefined)
-    setSelected([])
-    setResult(null)
-    resetHints()
+  const startRound = useCallback(
+    async ({
+      shown = shownScenarioIndices,
+      seen = seenCombos,
+      answeredCount = roundResults.length,
+    }: {
+      shown?: Set<number>
+      seen?: Set<string>
+      answeredCount?: number
+    } = {}) => {
+      setState('loading')
+      setLoadingAction(undefined)
+      setSelected([])
+      setResult(null)
+      resetHints()
 
-    let data = taxonomyData
-    if (!data) {
-      setLoadingMessage('Downloading taxonomy data...')
-      data = isScenarioMode
-        ? await loadEasyTaxonomyData()
-        : await loadTaxonomyData()
-      setTaxonomyData(data)
-    }
-
-    if (isScenarioMode) {
-      let loadedScenarios = scenarios
-      if (!loadedScenarios) {
-        setLoadingMessage('Loading scenarios...')
-        loadedScenarios = await loadSurprisingScenarios()
-        setScenarios(loadedScenarios)
+      let data = taxonomyData
+      if (!data) {
+        setLoadingMessage('Downloading taxonomy data...')
+        data = isScenarioMode
+          ? await loadEasyTaxonomyData()
+          : await loadTaxonomyData()
+        setTaxonomyData(data)
       }
-      setLoadingMessage('Loading organisms...')
-      const unshown = loadedScenarios
-        .map((s, i) => ({ s, i }))
-        .filter(({ s, i }) => {
-          if (
-            s.difficulty !== mode ||
-            shownScenarioIndices.has(i) ||
-            seenCombos.has(comboKey(s.organisms))
-          ) {
-            return false
-          }
-          const taxIds: [number, number, number] = [
-            s.organisms[0].ncbiTaxId,
-            s.organisms[1].ncbiTaxId,
-            s.organisms[2].ncbiTaxId,
-          ]
-          if (s.correctPair) {
-            return true
-          }
-          const pair = findClosestPairFromData(taxIds, data)
-          return !pair.isPolytomy
-        })
-      let orgs
-      if (unshown.length > 0) {
-        const pick = unshown[Math.floor(Math.random() * unshown.length)]
-        const next = new Set(shownScenarioIndices)
-        next.add(pick.i)
-        setShownScenarioIndices(next)
-        sessionStorage.setItem(shownScenariosKey, JSON.stringify([...next]))
-        orgs = [...pick.s.organisms]
-      } else {
-        if (roundResults.length > 0) {
-          setState('gameOver')
+
+      if (isScenarioMode) {
+        let loadedScenarios = scenarios
+        if (!loadedScenarios) {
+          setLoadingMessage('Loading scenarios...')
+          loadedScenarios = await loadSurprisingScenarios()
+          setScenarios(loadedScenarios)
+        }
+        setLoadingMessage('Loading organisms...')
+        const unshown = loadedScenarios
+          .map((s, i) => ({ s, i }))
+          .filter(({ s, i }) => {
+            if (
+              s.difficulty !== mode ||
+              shown.has(i) ||
+              seen.has(comboKey(s.organisms))
+            ) {
+              return false
+            }
+            const taxIds: [number, number, number] = [
+              s.organisms[0].ncbiTaxId,
+              s.organisms[1].ncbiTaxId,
+              s.organisms[2].ncbiTaxId,
+            ]
+            if (s.correctPair) {
+              return true
+            }
+            const pair = findClosestPairFromData(taxIds, data)
+            return !pair.isPolytomy
+          })
+        let orgs
+        if (unshown.length > 0) {
+          const pick = unshown[Math.floor(Math.random() * unshown.length)]
+          const next = new Set(shown)
+          next.add(pick.i)
+          setShownScenarioIndices(next)
+          sessionStorage.setItem(shownScenariosKey, JSON.stringify([...next]))
+          orgs = [...pick.s.organisms]
         } else {
-          setState('scenariosCompleted')
-        }
-        return
-      }
-      const shuffledOrgs = shuffled(orgs)
-      recordCombo(shuffledOrgs)
-      setRound(shuffledOrgs)
-      updateUrlWithQuestion(shuffledOrgs)
-      setState('selecting')
-    } else {
-      let pool = speciesPool
-
-      if (!pool) {
-        setLoadingMessage('Downloading species pool...')
-        pool = await loadSpeciesPool()
-        setSpeciesPool(pool)
-      }
-
-      setLoadingMessage('Picking species...')
-      setRandomClade(null)
-
-      const isMicroMode = cladeFilter.trim() === 'micro'
-      let cladeTaxId: number | undefined
-      if (cladeFilter.trim() && !isMicroMode) {
-        cladeTaxId = findTaxId(cladeFilter.trim(), data)
-        if (cladeTaxId === undefined) {
-          if (mode === 'custom') {
-            setLoadingMessage(`"${cladeFilter.trim()}" not found in taxonomy`)
-            return
+          if (answeredCount > 0) {
+            setState('gameOver')
+          } else {
+            setState('scenariosCompleted')
           }
-          setCladeFilter('')
+          return
         }
-      }
+        const shuffledOrgs = shuffled(orgs)
+        recordCombo(shuffledOrgs)
+        setRound(shuffledOrgs)
+        updateUrlWithQuestion(shuffledOrgs)
+        setState('selecting')
+      } else {
+        let pool = speciesPool
 
-      let finalOrgs: Organism[] = []
-      let finalClade: { taxId: number; name: string; rank: string } | undefined
+        if (!pool) {
+          setLoadingMessage('Downloading species pool...')
+          pool = await loadSpeciesPool()
+          setSpeciesPool(pool)
+        }
 
-      for (let attempt = 0; attempt < 20; attempt++) {
-        let picks: SpeciesPoolEntry[]
-        let attemptClade:
+        setLoadingMessage('Picking species...')
+        setRandomClade(null)
+
+        let isMicroMode = cladeFilter.trim() === 'micro'
+        let cladeTaxId: number | undefined
+        if (cladeFilter.trim() && !isMicroMode) {
+          cladeTaxId = findTaxId(cladeFilter.trim(), data)
+          if (cladeTaxId === undefined) {
+            if (mode === 'custom') {
+              setLoadingMessage(`"${cladeFilter.trim()}" not found in taxonomy`)
+              return
+            }
+            setCladeFilter('')
+          }
+        }
+
+        let finalOrgs: Organism[] = []
+        let finalClade:
           | { taxId: number; name: string; rank: string }
           | undefined
 
-        if (isMicroMode) {
-          const microPicks = pickThreeMicrobialCrossKingdom(pool, data)
-          if (!microPicks) {
+        for (let attempt = 0; attempt < 20; attempt++) {
+          let picks: SpeciesPoolEntry[]
+          let attemptClade:
+            | { taxId: number; name: string; rank: string }
+            | undefined
+
+          const microPicks = isMicroMode
+            ? pickThreeMicrobialCrossKingdom(pool, data)
+            : undefined
+          if (isMicroMode && !microPicks) {
             if (mode === 'custom') {
               setLoadingMessage('Not enough microorganisms in the pool')
               return
             }
             setCladeFilter('')
+            isMicroMode = false
+          }
+
+          if (microPicks) {
+            picks = microPicks
+            attemptClade = { taxId: 0, name: 'Microorganisms', rank: '' }
+          } else if (cladeTaxId !== undefined) {
+            const cladePicks = pickThreeFromClade(cladeTaxId, pool, data)
+            if (!cladePicks) {
+              const label = data.names[String(cladeTaxId)] ?? cladeFilter.trim()
+              setLoadingMessage(
+                `Not enough species in "${label}" — try a broader group`,
+              )
+              setLoadingAction('back')
+              return
+            }
+            picks = cladePicks
+            const name = data.names[String(cladeTaxId)] ?? cladeFilter.trim()
+            const rank = data.ranks[String(cladeTaxId)] ?? ''
+            attemptClade = { taxId: cladeTaxId, name, rank }
+          } else {
+            const hardPick = pickThreeHardModeDistance(pool, data)
+            picks = hardPick.picks
+            attemptClade = hardPick.clade
+          }
+
+          const orgs: Organism[] = picks.map(
+            ([taxId, commonName, scientificName, imageUrl]) => ({
+              commonName,
+              scientificName,
+              ncbiTaxId: taxId,
+              wikiTitle: scientificName.replace(/ /g, '_'),
+              group: mode,
+              imageUrl,
+            }),
+          )
+
+          const taxIds: [number, number, number] = [
+            orgs[0].ncbiTaxId,
+            orgs[1].ncbiTaxId,
+            orgs[2].ncbiTaxId,
+          ]
+          const pair = findClosestPairFromData(taxIds, data)
+          if (pair.isPolytomy || seen.has(comboKey(orgs))) {
             continue
           }
-          picks = microPicks
-          attemptClade = { taxId: 0, name: 'Microorganisms', rank: '' }
-        } else if (cladeTaxId !== undefined) {
-          const cladePicks = pickThreeFromClade(cladeTaxId, pool, data)
-          if (!cladePicks) {
-            const label = data.names[String(cladeTaxId)] ?? cladeFilter.trim()
-            setLoadingMessage(
-              `Not enough species in "${label}" — try a broader group`,
-            )
-            setLoadingAction('back')
-            return
-          }
-          picks = cladePicks
-          const name = data.names[String(cladeTaxId)] ?? cladeFilter.trim()
-          const rank = data.ranks[String(cladeTaxId)] ?? ''
-          attemptClade = { taxId: cladeTaxId, name, rank }
-        } else {
-          const hardPick = pickThreeHardModeDistance(pool, data)
-          picks = hardPick.picks
-          attemptClade = hardPick.clade
+
+          finalOrgs = orgs
+          finalClade = attemptClade
+          break
         }
 
-        const orgs: Organism[] = picks.map(
-          ([taxId, commonName, scientificName, imageUrl]) => ({
-            commonName,
-            scientificName,
-            ncbiTaxId: taxId,
-            wikiTitle: scientificName.replace(/ /g, '_'),
-            group: mode,
-            imageUrl,
-          }),
-        )
-
-        const taxIds: [number, number, number] = [
-          orgs[0].ncbiTaxId,
-          orgs[1].ncbiTaxId,
-          orgs[2].ncbiTaxId,
-        ]
-        const pair = findClosestPairFromData(taxIds, data)
-        if (pair.isPolytomy || seenCombos.has(comboKey(orgs))) {
-          continue
+        if (finalOrgs.length === 0) {
+          setLoadingMessage(
+            "Couldn't find a valid set of species — please try again",
+          )
+          setLoadingAction('retry')
+          return
         }
-
-        finalOrgs = orgs
-        finalClade = attemptClade
-        break
+        if (finalClade) {
+          setRandomClade(finalClade)
+        }
+        recordCombo(finalOrgs)
+        setRound(finalOrgs)
+        updateUrlWithQuestion(finalOrgs)
+        setState('selecting')
       }
-
-      if (finalOrgs.length === 0) {
-        setLoadingMessage(
-          "Couldn't find a valid set of species — please try again",
-        )
-        setLoadingAction('retry')
-        return
-      }
-      if (finalClade) {
-        setRandomClade(finalClade)
-      }
-      recordCombo(finalOrgs)
-      setRound(finalOrgs)
-      updateUrlWithQuestion(finalOrgs)
-      setState('selecting')
-    }
-  }, [
-    mode,
-    isScenarioMode,
-    shownScenariosKey,
-    taxonomyData,
-    speciesPool,
-    scenarios,
-    cladeFilter,
-    shownScenarioIndices,
-    seenCombos,
-    roundResults.length,
-    resetHints,
-    recordCombo,
-  ])
+    },
+    [
+      mode,
+      isScenarioMode,
+      shownScenariosKey,
+      taxonomyData,
+      speciesPool,
+      scenarios,
+      cladeFilter,
+      shownScenarioIndices,
+      seenCombos,
+      roundResults.length,
+      resetHints,
+      recordCombo,
+    ],
+  )
 
   const loadSharedQuestion = useCallback(
     async (
@@ -366,9 +382,22 @@ export default function Game({ mode }: { mode: GameMode }) {
         setSpeciesPool(pool)
       }
 
+      let loadedScenarios = scenarios
+      if (isScenarioMode && !loadedScenarios) {
+        setLoadingMessage('Loading scenarios...')
+        loadedScenarios = await loadSurprisingScenarios()
+        setScenarios(loadedScenarios)
+      }
+      const sharedKey = comboKey(taxIds.map(ncbiTaxId => ({ ncbiTaxId })))
+      const scenario = loadedScenarios?.find(
+        s => comboKey(s.organisms) === sharedKey,
+      )
+
       const orgs: Organism[] = []
       for (const id of taxIds) {
-        const org = resolveOrganism(id, pool, data)
+        const org =
+          scenario?.organisms.find(o => o.ncbiTaxId === id) ??
+          resolveOrganism(id, pool, data)
         if (!org) {
           setLoadingMessage('Could not find one of the shared species.')
           void startRound()
@@ -382,7 +411,14 @@ export default function Game({ mode }: { mode: GameMode }) {
       if (isShared) setIsSharedQuestion(true)
       setState(targetState)
     },
-    [taxonomyData, speciesPool, startRound, recordCombo],
+    [
+      isScenarioMode,
+      taxonomyData,
+      speciesPool,
+      scenarios,
+      startRound,
+      recordCombo,
+    ],
   )
 
   useEffect(() => {
@@ -407,29 +443,6 @@ export default function Game({ mode }: { mode: GameMode }) {
       void startRound()
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
-
-  useEffect(() => {
-    const handler = () => {
-      const sharedIds = parseSharedIds()
-      if (sharedIds) {
-        const orgs: Organism[] = []
-        for (const id of sharedIds) {
-          const org = resolveOrganism(id, speciesPool, taxonomyData)
-          if (org) {
-            orgs.push(org)
-          }
-        }
-        if (orgs.length === 3) {
-          setRound(orgs)
-          setResult(null)
-          setSelected([])
-          setState('selecting')
-        }
-      }
-    }
-    window.addEventListener('popstate', handler)
-    return () => window.removeEventListener('popstate', handler)
-  }, [taxonomyData, speciesPool])
 
   const handleHint = useCallback(async () => {
     if (!round || hintUsed) return
@@ -519,7 +532,6 @@ export default function Game({ mode }: { mode: GameMode }) {
 
     setResult(resultData)
     setState('result')
-    history.pushState({ result: true }, '')
   }
 
   const maxQuestions = isSharedQuestion ? 1 : TOTAL_QUESTIONS
@@ -539,8 +551,23 @@ export default function Game({ mode }: { mode: GameMode }) {
     setTotalScore(0)
     setRoundResults([])
     setIsSharedQuestion(false)
-    void startRound()
+    void startRound({ answeredCount: 0 })
   }, [startRound])
+
+  const handleRestartScenarios = () => {
+    const shown = new Set<number>()
+    const seen = new Set<string>()
+    setShownScenarioIndices(shown)
+    sessionStorage.removeItem(shownScenariosKey)
+    clearSeenCombos()
+    void startRound({ shown, seen })
+  }
+
+  const handleRetry = () => {
+    history.replaceState(null, '', buildRetryUrl())
+    setSelected([])
+    setState('selecting')
+  }
 
   return (
     <div className="game">
@@ -621,14 +648,7 @@ export default function Game({ mode }: { mode: GameMode }) {
             scenarios!
           </p>
           <div className="selecting-actions">
-            <Button
-              onClick={() => {
-                setShownScenarioIndices(new Set())
-                sessionStorage.removeItem(shownScenariosKey)
-                clearSeenCombos()
-                void startRound()
-              }}
-            >
+            <Button onClick={handleRestartScenarios}>
               Restart {mode === 'easy' ? 'Easy' : 'Tricky'} Mode
             </Button>
             <Button variant="secondary" href="/">
@@ -687,7 +707,7 @@ export default function Game({ mode }: { mode: GameMode }) {
           <Timer
             key={questionNumber}
             onExpire={() => {
-              history.pushState(null, '', buildTimedOutUrl())
+              history.replaceState(null, '', buildTimedOutUrl())
               setState('timedOut')
             }}
           />
@@ -751,9 +771,7 @@ export default function Game({ mode }: { mode: GameMode }) {
         <div className="timed-out">
           <div className="result-banner wrong">Time's up!</div>
           <div className="selecting-actions">
-            <a className="btn btn-primary" href={buildRetryUrl()}>
-              Try Again
-            </a>
+            <Button onClick={handleRetry}>Try Again</Button>
             <SkipButton
               onClick={() => {
                 void startRound()

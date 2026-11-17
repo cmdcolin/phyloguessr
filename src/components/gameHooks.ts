@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { sessionStorageGetItem } from '../utils/storage.ts'
 import { fetchWikipediaAbstract } from '../utils/wikipedia.ts'
@@ -29,7 +29,10 @@ export function useSeenCombos(storageKey: string) {
     [storageKey],
   )
 
-  const clearSeenCombos = useCallback(() => setSeenCombos(new Set()), [])
+  const clearSeenCombos = useCallback(() => {
+    sessionStorage.removeItem(storageKey)
+    setSeenCombos(new Set())
+  }, [storageKey])
 
   return { seenCombos, recordCombo, clearSeenCombos }
 }
@@ -39,8 +42,14 @@ export function useHints() {
   const [hintLoading, setHintLoading] = useState(false)
   const [hintUsed, setHintUsed] = useState(false)
   const [showHintPenalty, setShowHintPenalty] = useState(false)
+  const requestId = useRef(0)
+  const penaltyTimeout = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  useEffect(() => () => clearTimeout(penaltyTimeout.current), [])
 
   const resetHints = useCallback(() => {
+    requestId.current++
+    clearTimeout(penaltyTimeout.current)
     setHints([])
     setHintLoading(false)
     setHintUsed(false)
@@ -48,15 +57,19 @@ export function useHints() {
   }, [])
 
   const loadHints = useCallback(async (orgs: Organism[]) => {
+    const id = ++requestId.current
     setHintUsed(true)
     setShowHintPenalty(true)
-    setTimeout(() => setShowHintPenalty(false), 1500)
+    clearTimeout(penaltyTimeout.current)
+    penaltyTimeout.current = setTimeout(() => setShowHintPenalty(false), 1500)
     setHintLoading(true)
     const results = await Promise.all(
       orgs.map(org => fetchWikipediaAbstract(org.wikiTitle)),
     )
-    setHints(results.map(r => r ?? 'Hint unavailable'))
-    setHintLoading(false)
+    if (id === requestId.current) {
+      setHints(results.map(r => r ?? 'Hint unavailable'))
+      setHintLoading(false)
+    }
   }, [])
 
   return {
