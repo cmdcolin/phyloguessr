@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Ensures every curated organism (organisms.ts) and easy-mode scenario
+// Ensures every curated organism (src/data/organisms/*.json) and easy-mode scenario
 // (easy-scenarios.json) taxId is present in the full taxonomy (parents.json).
 //
 // The full tree is downsampled, so a hand-curated species that wasn't sampled
@@ -14,14 +14,15 @@
 // Then regenerate the easy subset:
 //   node scripts/split-taxonomy.mjs
 
-import { readFileSync, writeFileSync, existsSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { readFileSync, existsSync } from 'fs'
+import { join } from 'path'
 
+import { fetchText, sleep } from './lib/http.mjs'
+import { writeJsonAtomic } from './lib/json.mjs'
+import { efetchTaxonomyUrl, NCBI_DELAY_MS } from './lib/ncbi.mjs'
 import { loadCuratedTaxIds } from './lib/organisms.mjs'
+import { ROOT } from './lib/paths.mjs'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(__dirname, '..')
 const PARENTS_PATH = join(ROOT, 'public', 'taxonomy', 'parents.json')
 const SCENARIOS_PATH = join(ROOT, 'public', 'taxonomy', 'easy-scenarios.json')
 
@@ -47,12 +48,10 @@ function tag(block, name) {
 
 // Returns ancestor chain ordered root→self as { id, parent, name, rank }.
 async function fetchLineage(taxId) {
-  const url = `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=taxonomy&id=${taxId}&retmode=xml`
-  const res = await fetch(url)
-  if (!res.ok) {
-    throw new Error(`efetch ${taxId} failed: ${res.status}`)
+  const xml = await fetchText(efetchTaxonomyUrl(taxId))
+  if (xml === null) {
+    throw new Error(`taxId ${taxId} not found at NCBI`)
   }
-  const xml = await res.text()
   const lineageBlock = xml.match(/<LineageEx>([\s\S]*?)<\/LineageEx>/)
   const selfBlock = xml.replace(/<LineageEx>[\s\S]*?<\/LineageEx>/, '')
 
@@ -108,27 +107,46 @@ async function main() {
   )
 
   let added = 0
+  const failures = []
   for (const taxId of missing) {
-    const chain = await fetchLineage(taxId)
-    const byId = new Map(chain.map(n => [n.id, n]))
-    let cur = taxId
-    while (cur !== 1 && parents.D[String(cur)] === undefined) {
-      const node = byId.get(cur)
-      if (!node) {
-        throw new Error(`taxId ${cur} absent from fetched lineage of ${taxId}`)
+    try {
+      const chain = await fetchLineage(taxId)
+      const byId = new Map(chain.map(n => [n.id, n]))
+      const grafts = []
+      let cur = taxId
+      while (cur !== 1 && parents.D[String(cur)] === undefined) {
+        const node = byId.get(cur)
+        if (!node) {
+          throw new Error(
+            `taxId ${cur} absent from fetched lineage of ${taxId}`,
+          )
+        }
+        grafts.push([String(cur), [node.parent, node.name, rankOf(node.rank)]])
+        cur = node.parent
       }
-      parents.D[String(cur)] = [node.parent, node.name, rankOf(node.rank)]
-      added++
-      cur = node.parent
+      grafts.forEach(([id, node]) => {
+        parents.D[id] = node
+      })
+      added += grafts.length
+      console.log(`  grafted ${taxId} (${byId.get(taxId)?.name})`)
+    } catch (error) {
+      failures.push(taxId)
+      console.warn(`  failed ${taxId}: ${error.message}`)
     }
-    console.log(`  grafted ${taxId} (${byId.get(taxId)?.name})`)
-    await new Promise(r => setTimeout(r, 400))
+    await sleep(NCBI_DELAY_MS)
   }
 
-  writeFileSync(PARENTS_PATH, JSON.stringify(parents))
+  if (added > 0) {
+    writeJsonAtomic(PARENTS_PATH, parents)
+  }
   console.log(
     `Added ${added} node(s); parents.json now ${Object.keys(parents.D).length} nodes`,
   )
+  if (failures.length > 0) {
+    throw new Error(
+      `${failures.length} taxId(s) failed: ${failures.join(', ')}`,
+    )
+  }
 }
 
 main().catch(err => {

@@ -5,18 +5,18 @@
 //
 // Usage: node scripts/fix-scenario-images.mjs
 
-import { readFileSync, writeFileSync, readdirSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { readFileSync, readdirSync } from 'fs'
+import { join } from 'path'
 
+import { writeJsonAtomic } from './lib/json.mjs'
+import { ROOT } from './lib/paths.mjs'
 import {
   fetchWikipediaThumbnail,
   isWikipediaUrl,
   mapWithConcurrency,
 } from './lib/wikipedia.mjs'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const SCENARIOS_DIR = join(__dirname, '..', 'scenarios')
+const SCENARIOS_DIR = join(ROOT, 'scenarios')
 
 function loadScenarios() {
   return readdirSync(SCENARIOS_DIR)
@@ -49,7 +49,10 @@ async function main() {
   const urlByName = await mapWithConcurrency(
     toFetch,
     async o => {
-      const url = await fetchWikipediaThumbnail(o.wikiTitle)
+      const url = await fetchWikipediaThumbnail(o.wikiTitle).catch(error => {
+        console.warn(`  ${o.commonName}: lookup failed (${error.message})`)
+        return null
+      })
       console.log(`  ${o.commonName}: ${url ? '✓' : '✗ no image'}`)
       return url
     },
@@ -74,10 +77,10 @@ async function main() {
 
   for (const { file, data } of scenarios) {
     if (dirty.has(file)) {
-      writeFileSync(
-        join(SCENARIOS_DIR, file),
-        JSON.stringify(data, null, 2) + '\n',
-      )
+      writeJsonAtomic(join(SCENARIOS_DIR, file), data, {
+        space: 2,
+        trailingNewline: true,
+      })
     }
   }
 

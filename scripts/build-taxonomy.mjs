@@ -10,17 +10,15 @@ import {
   readdirSync,
   statSync,
 } from 'fs'
-import { writeFile } from 'fs/promises'
-import { join, dirname } from 'path'
+import { join } from 'path'
 import { createInterface } from 'readline'
 import { pipeline } from 'stream/promises'
-import { fileURLToPath } from 'url'
 
 import { CURATED_MICROORGANISMS } from './curated-microorganisms.mjs'
+import { writeJsonAtomic } from './lib/json.mjs'
 import { loadCuratedTaxIds } from './lib/organisms.mjs'
+import { ROOT } from './lib/paths.mjs'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(__dirname, '..')
 const NCBI_DUMP_URL =
   'https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/new_taxdump/new_taxdump.tar.gz'
 const WORK_DIR = join(ROOT, '.taxonomy-build')
@@ -652,12 +650,12 @@ async function main() {
 
   const poolPath = join(OUT_DIR, 'species-pool.json')
   console.log('Writing species-pool.json...')
-  await writeFile(poolPath, JSON.stringify(sampledPool))
+  writeJsonAtomic(poolPath, sampledPool)
 
   // Write compact format: { R: rankList, D: { id: [parent, name, rankIndex] } }
   console.log('Writing parents.json (compact format)...')
   const compact = toCompactFormat(ancestorTree)
-  await writeFile(join(OUT_DIR, 'parents.json'), JSON.stringify(compact))
+  writeJsonAtomic(join(OUT_DIR, 'parents.json'), compact)
 
   const poolStats = statSync(join(OUT_DIR, 'species-pool.json'))
   const parentsStats = statSync(join(OUT_DIR, 'parents.json'))

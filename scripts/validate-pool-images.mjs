@@ -12,45 +12,21 @@
 // Writes: public/taxonomy/species-pool.json (filtered, with image URLs)
 //         .taxonomy-build/image-cache.json (persistent lookup cache with timestamps)
 
-import { readFileSync, writeFileSync, existsSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(__dirname, '..')
+import { fetchJson, sleep } from './lib/http.mjs'
+import { loadImageCache, saveImageCache } from './lib/image-cache.mjs'
+import { writeJsonAtomic } from './lib/json.mjs'
+import { ROOT } from './lib/paths.mjs'
+
 const POOL_PATH = join(ROOT, 'public', 'taxonomy', 'species-pool.json')
-const CACHE_PATH = join(ROOT, '.taxonomy-build', 'image-cache.json')
 
 const CONCURRENCY = 10
 const RATE_DELAY_MS = 100
 const REFRESH_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000
 
 const refreshMode = process.argv.includes('--refresh')
-
-// Cache entries: { url: string | null, ts: number }
-function loadCache() {
-  if (existsSync(CACHE_PATH)) {
-    const raw = JSON.parse(readFileSync(CACHE_PATH, 'utf8'))
-    const cache = new Map()
-    for (const [key, value] of Object.entries(raw)) {
-      if (typeof value === 'object' && value !== null && 'ts' in value) {
-        cache.set(key, value)
-      } else {
-        // migrate old format (plain string or "NONE")
-        cache.set(key, {
-          url: value === 'NONE' ? null : value,
-          ts: 0,
-        })
-      }
-    }
-    return cache
-  }
-  return new Map()
-}
-
-function saveCache(cache) {
-  writeFileSync(CACHE_PATH, JSON.stringify(Object.fromEntries(cache), null, 2))
-}
 
 function isCacheStale(entry) {
   if (!refreshMode) {
@@ -59,31 +35,11 @@ function isCacheStale(entry) {
   return Date.now() - entry.ts > REFRESH_MAX_AGE_MS
 }
 
-async function fetchWithRetry(url, retries = 3) {
-  for (let i = 0; i < retries; i++) {
-    try {
-      const res = await fetch(url)
-      if (res.ok) {
-        return res
-      }
-    } catch {
-      if (i < retries - 1) {
-        await new Promise(r => setTimeout(r, 2000))
-      }
-    }
-  }
-  return null
-}
-
 async function checkWikipediaImage(scientificName) {
   const wikiTitle = scientificName.replace(/ /g, '_')
   const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`
-  const res = await fetchWithRetry(url)
-  if (!res) {
-    return null
-  }
-  const data = await res.json()
-  return data.thumbnail?.source ?? null
+  const data = await fetchJson(url)
+  return data?.thumbnail?.source ?? null
 }
 
 async function processInBatches(pool, cache) {
@@ -92,7 +48,9 @@ async function processInBatches(pool, cache) {
   let misses = 0
   let cached = 0
   let refreshed = 0
+  let failed = 0
   const imageUrls = new Array(pool.length)
+  const unresolved = new Set()
 
   for (let i = 0; i < pool.length; i += CONCURRENCY) {
     const batch = pool.slice(i, i + CONCURRENCY)
@@ -119,15 +77,22 @@ async function processInBatches(pool, cache) {
         refreshed++
       }
 
-      await new Promise(r => setTimeout(r, j * RATE_DELAY_MS))
+      await sleep(j * RATE_DELAY_MS)
 
-      const img = await checkWikipediaImage(scientificName)
-      cache.set(scientificName, { url: img, ts: Date.now() })
-      imageUrls[idx] = img
-      if (img) {
-        hits++
-      } else {
-        misses++
+      try {
+        const img = await checkWikipediaImage(scientificName)
+        cache.set(scientificName, { url: img, ts: Date.now() })
+        imageUrls[idx] = img
+        if (img) {
+          hits++
+        } else {
+          misses++
+        }
+      } catch (error) {
+        failed++
+        imageUrls[idx] = undefined
+        unresolved.add(idx)
+        console.warn(`  Lookup failed for ${scientificName}: ${error.message}`)
       }
     })
 
@@ -144,12 +109,15 @@ async function processInBatches(pool, cache) {
       if (refreshed > 0) {
         parts.push(`${refreshed} refreshed`)
       }
+      if (failed > 0) {
+        parts.push(`${failed} failed`)
+      }
       console.log(`  ${parts.join(', ')}`)
-      saveCache(cache)
+      saveImageCache(cache)
     }
   }
 
-  return imageUrls
+  return { imageUrls, unresolved }
 }
 
 async function main() {
@@ -159,13 +127,19 @@ async function main() {
     console.log(`Refresh mode: re-checking entries older than 90 days`)
   }
 
-  const cache = loadCache()
+  const cache = loadImageCache()
   console.log(`Loaded ${cache.size} cached image lookups`)
 
   console.log('Checking images...')
-  const imageUrls = await processInBatches(pool, cache)
+  const { imageUrls, unresolved } = await processInBatches(pool, cache)
 
-  saveCache(cache)
+  saveImageCache(cache)
+
+  if (unresolved.size > 0) {
+    throw new Error(
+      `${unresolved.size} lookups failed; pool left unchanged. Failures are not cached, so re-run to retry them.`,
+    )
+  }
 
   const filtered = []
   for (let i = 0; i < pool.length; i++) {
@@ -181,7 +155,7 @@ async function main() {
   console.log(`  ${filtered.length} species with images`)
   console.log(`  ${removed} species without images (removed)`)
 
-  writeFileSync(POOL_PATH, JSON.stringify(filtered))
+  writeJsonAtomic(POOL_PATH, filtered)
   console.log(`Wrote filtered pool to ${POOL_PATH}`)
 }
 

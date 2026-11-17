@@ -8,44 +8,17 @@
 // Usage:
 //   node scripts/import-jb2hubs-images.mjs
 
-import {
-  readFileSync,
-  writeFileSync,
-  existsSync,
-  readdirSync,
-  statSync,
-} from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { readFileSync, existsSync, readdirSync, statSync } from 'fs'
+import { join } from 'path'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(__dirname, '..')
-const CACHE_PATH = join(ROOT, '.taxonomy-build', 'image-cache.json')
+import {
+  IMAGE_CACHE_PATH,
+  loadImageCache,
+  saveImageCache,
+} from './lib/image-cache.mjs'
+
 const JB2HUBS = join(process.env.HOME, 'src', 'jb2hubs')
 const HUBS_DIR = join(JB2HUBS, 'hubs')
-
-function loadCache() {
-  if (existsSync(CACHE_PATH)) {
-    const raw = JSON.parse(readFileSync(CACHE_PATH, 'utf8'))
-    const cache = new Map()
-    for (const [key, value] of Object.entries(raw)) {
-      if (typeof value === 'object' && value !== null && 'ts' in value) {
-        cache.set(key, value)
-      } else {
-        cache.set(key, {
-          url: value === 'NONE' ? null : value,
-          ts: 0,
-        })
-      }
-    }
-    return cache
-  }
-  return new Map()
-}
-
-function saveCache(cache) {
-  writeFileSync(CACHE_PATH, JSON.stringify(Object.fromEntries(cache), null, 2))
-}
 
 function walkHubs(prefix) {
   const results = []
@@ -130,7 +103,7 @@ function main() {
   console.log(`  ${byName.size} unique species with images`)
 
   // Load and update image cache
-  const cache = loadCache()
+  const cache = loadImageCache()
   const existingSize = cache.size
   let added = 0
   const now = Date.now()
@@ -148,8 +121,8 @@ function main() {
   console.log(
     `\nImage cache: ${existingSize} existing, ${added} added from jb2hubs`,
   )
-  saveCache(cache)
-  console.log(`Saved cache to ${CACHE_PATH}`)
+  saveImageCache(cache)
+  console.log(`Saved cache to ${IMAGE_CACHE_PATH}`)
 }
 
 main()

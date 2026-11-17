@@ -5,18 +5,18 @@
 //
 // Usage: node scripts/embed-organism-images.mjs
 
-import { readFileSync, writeFileSync, readdirSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { readFileSync, readdirSync } from 'fs'
+import { join } from 'path'
 
+import { writeJsonAtomic } from './lib/json.mjs'
+import { ROOT } from './lib/paths.mjs'
 import {
   fetchWikipediaThumbnail,
   isWikipediaUrl,
   mapWithConcurrency,
 } from './lib/wikipedia.mjs'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const ORGANISMS_DIR = join(__dirname, '..', 'src', 'data', 'organisms')
+const ORGANISMS_DIR = join(ROOT, 'src', 'data', 'organisms')
 
 function loadGroups() {
   return readdirSync(ORGANISMS_DIR)
@@ -48,7 +48,10 @@ async function main() {
   const urlByName = await mapWithConcurrency(
     needFetch,
     async o => {
-      const url = await fetchWikipediaThumbnail(o.wikiTitle)
+      const url = await fetchWikipediaThumbnail(o.wikiTitle).catch(error => {
+        console.warn(`  ${o.commonName}: lookup failed (${error.message})`)
+        return null
+      })
       console.log(`  ${o.commonName}: ${url ? '✓' : '✗ no image'}`)
       return url
     },
@@ -73,10 +76,10 @@ async function main() {
 
   for (const { file, organisms } of groups) {
     if (dirty.has(file)) {
-      writeFileSync(
-        join(ORGANISMS_DIR, file),
-        JSON.stringify(organisms, null, 2) + '\n',
-      )
+      writeJsonAtomic(join(ORGANISMS_DIR, file), organisms, {
+        space: 2,
+        trailingNewline: true,
+      })
     }
   }
 

@@ -10,25 +10,19 @@
 // Usage:
 //   node scripts/enrich-wikipedia-names.mjs [--refresh]
 
-import {
-  readFileSync,
-  writeFileSync,
-  existsSync,
-  mkdirSync,
-  unlinkSync,
-} from 'fs'
+import { readFileSync, existsSync, mkdirSync, unlinkSync } from 'fs'
 import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(__dirname, '..')
-const WORK_DIR = join(ROOT, '.taxonomy-build')
+import { sleep, USER_AGENT } from './lib/http.mjs'
+import { writeJsonAtomic } from './lib/json.mjs'
+import { BUILD_DIR, ROOT } from './lib/paths.mjs'
+
+const WORK_DIR = BUILD_DIR
 const POOL_PATH = join(ROOT, 'public', 'taxonomy', 'species-pool.json')
 const SUPPLEMENT_PATH = join(WORK_DIR, 'wikidata-supplement.json')
 const NAMES_CACHE_PATH = join(WORK_DIR, 'wikipedia-names.json')
 
 const SPARQL_ENDPOINT = 'https://query.wikidata.org/sparql'
-const USER_AGENT = 'PhyloGuessr/1.0 (https://phyloguessr.com)'
 // Wikidata VALUES clause batch — small enough to avoid response truncation
 const BATCH_SIZE = 500
 
@@ -51,14 +45,14 @@ async function fetchSparql(query) {
         console.log(
           `  JSON parse error (got ${text.length} chars), retrying...`,
         )
-        await new Promise(r => setTimeout(r, 10000 * (attempt + 1)))
+        await sleep(10000 * (attempt + 1))
         continue
       }
     }
     if (res.status === 429 || res.status === 503 || res.status === 504) {
       const wait = 20000 * (attempt + 1)
       console.log(`  Server error (${res.status}), waiting ${wait / 1000}s...`)
-      await new Promise(r => setTimeout(r, wait))
+      await sleep(wait)
       continue
     }
     throw new Error(`SPARQL query failed: ${res.status} ${res.statusText}`)
@@ -135,12 +129,12 @@ SELECT ?taxId ?scientificName ?wpTitle ?commonName WHERE {
       `  Got ${results.length} results (total: ${Object.keys(nameMap).length})`,
     )
 
-    writeFileSync(partialPath, JSON.stringify(nameMap))
-    await new Promise(r => setTimeout(r, 2000))
+    writeJsonAtomic(partialPath, nameMap)
+    await sleep(2000)
   }
 
   mkdirSync(dirname(NAMES_CACHE_PATH), { recursive: true })
-  writeFileSync(NAMES_CACHE_PATH, JSON.stringify(nameMap, null, 2))
+  writeJsonAtomic(NAMES_CACHE_PATH, nameMap, { space: 2 })
   if (existsSync(partialPath)) {
     unlinkSync(partialPath)
   }
@@ -222,7 +216,7 @@ async function main() {
     }
   }
 
-  writeFileSync(POOL_PATH, JSON.stringify(pool))
+  writeJsonAtomic(POOL_PATH, pool)
   console.log(
     `\nSpecies pool: ${updated} names updated, ${alreadyGood} already good, ${noWpName} no Wikipedia name found`,
   )
@@ -246,7 +240,7 @@ async function main() {
       }
     }
 
-    writeFileSync(SUPPLEMENT_PATH, JSON.stringify(supplement))
+    writeJsonAtomic(SUPPLEMENT_PATH, supplement)
     console.log(`Wikidata supplement: ${supUpdated} names updated`)
   }
 }

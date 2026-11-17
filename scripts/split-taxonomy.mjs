@@ -1,20 +1,19 @@
 #!/usr/bin/env node
 
 // Extracts a minimal taxonomy subset for easy-mode from parents.json.
-// Includes all taxIds referenced by organisms.ts AND easy-scenarios.json.
+// Includes all taxIds referenced by src/data/organisms/*.json AND easy-scenarios.json.
 // Produces parents-easy.json (~25 KB gzipped vs ~985 KB for the full tree).
 //
 // Usage:
 //   node scripts/split-taxonomy.mjs
 
-import { readFileSync, writeFileSync, statSync, existsSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { readFileSync, statSync, existsSync } from 'fs'
+import { join } from 'path'
 
+import { writeJsonAtomic } from './lib/json.mjs'
 import { loadCuratedTaxIds } from './lib/organisms.mjs'
+import { ROOT } from './lib/paths.mjs'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(__dirname, '..')
 const PARENTS_PATH = join(ROOT, 'public', 'taxonomy', 'parents.json')
 const EASY_PATH = join(ROOT, 'public', 'taxonomy', 'parents-easy.json')
 const SCENARIOS_PATH = join(ROOT, 'public', 'taxonomy', 'easy-scenarios.json')
@@ -64,7 +63,7 @@ for (const id of needed) {
   }
 }
 
-writeFileSync(EASY_PATH, JSON.stringify(easyTree))
+writeJsonAtomic(EASY_PATH, easyTree)
 
 const fullSize = statSync(PARENTS_PATH).size
 const easySize = statSync(EASY_PATH).size

@@ -7,33 +7,18 @@
 // Usage:
 //   node scripts/import-wikidata-images.mjs
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
+import { readFileSync, existsSync, mkdirSync, unlinkSync } from 'fs'
 import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(__dirname, '..')
-const CACHE_PATH = join(ROOT, '.taxonomy-build', 'image-cache.json')
-const WIKIDATA_CACHE_PATH = join(
-  ROOT,
-  '.taxonomy-build',
-  'wikidata-species.json',
-)
+import { fetchJson, sleep } from './lib/http.mjs'
+import { loadImageCache, saveImageCache } from './lib/image-cache.mjs'
+import { writeJsonAtomic } from './lib/json.mjs'
+import { BUILD_DIR } from './lib/paths.mjs'
+
+const WIKIDATA_CACHE_PATH = join(BUILD_DIR, 'wikidata-species.json')
 
 const SPARQL_ENDPOINT = 'https://query.wikidata.org/sparql'
-const USER_AGENT = 'PhyloGuessr/1.0 (https://phyloguessr.com)'
 const BATCH_SIZE = 20000
-
-function loadCache() {
-  if (existsSync(CACHE_PATH)) {
-    return new Map(Object.entries(JSON.parse(readFileSync(CACHE_PATH, 'utf8'))))
-  }
-  return new Map()
-}
-
-function saveCache(cache) {
-  writeFileSync(CACHE_PATH, JSON.stringify(Object.fromEntries(cache), null, 2))
-}
 
 // Convert Wikimedia Commons file URL to a usable thumbnail URL
 function toThumbUrl(commonsUrl, width = 330) {
@@ -45,19 +30,11 @@ function toThumbUrl(commonsUrl, width = 330) {
 
 async function fetchSparql(query) {
   const url = `${SPARQL_ENDPOINT}?query=${encodeURIComponent(query)}&format=json`
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } })
-    if (res.ok) {
-      return res.json()
-    }
-    if (res.status === 429 || res.status === 503 || res.status === 504) {
-      console.log(`  Server error (${res.status}), waiting...`)
-      await new Promise(r => setTimeout(r, 30000 * (attempt + 1)))
-      continue
-    }
-    throw new Error(`SPARQL query failed: ${res.status}`)
+  const data = await fetchJson(url, { retries: 2, baseDelayMs: 30000 })
+  if (data === null) {
+    throw new Error('SPARQL endpoint returned 404')
   }
-  throw new Error('SPARQL query failed after retries')
+  return data
 }
 
 async function fetchAllSpecies() {
@@ -112,18 +89,17 @@ LIMIT ${BATCH_SIZE} OFFSET ${offset}
     console.log(`  Got ${results.length} results (total: ${allResults.length})`)
 
     // Save partial progress
-    writeFileSync(partialPath, JSON.stringify(allResults))
+    writeJsonAtomic(partialPath, allResults)
 
     offset += BATCH_SIZE
     if (results.length < BATCH_SIZE) break
-    await new Promise(r => setTimeout(r, 5000))
+    await sleep(5000)
   }
 
   // Save final cache and remove partial
   mkdirSync(dirname(WIKIDATA_CACHE_PATH), { recursive: true })
-  writeFileSync(WIKIDATA_CACHE_PATH, JSON.stringify(allResults))
+  writeJsonAtomic(WIKIDATA_CACHE_PATH, allResults)
   if (existsSync(partialPath)) {
-    const { unlinkSync } = await import('fs')
     unlinkSync(partialPath)
   }
   console.log(`Cached ${allResults.length} species to ${WIKIDATA_CACHE_PATH}`)
@@ -155,7 +131,7 @@ async function main() {
   console.log(`${byTaxId.size} unique species by taxId`)
 
   // Update image cache with Wikidata images
-  const cache = loadCache()
+  const cache = loadImageCache()
   const existingSize = cache.size
   let added = 0
 
@@ -171,21 +147,17 @@ async function main() {
   console.log(
     `Image cache: ${existingSize} existing, ${added} added from Wikidata`,
   )
-  saveCache(cache)
+  saveImageCache(cache)
 
   // Write supplemental species list for build-taxonomy to pick up
-  const supplementPath = join(
-    ROOT,
-    '.taxonomy-build',
-    'wikidata-supplement.json',
-  )
+  const supplementPath = join(BUILD_DIR, 'wikidata-supplement.json')
   const supplement = []
   for (const [taxId, s] of byTaxId) {
     const name = s.commonName || s.scientificName
     const thumbUrl = commonsUrlToThumb(s.imageUrl)
     supplement.push([taxId, name, s.scientificName, thumbUrl])
   }
-  writeFileSync(supplementPath, JSON.stringify(supplement))
+  writeJsonAtomic(supplementPath, supplement)
   console.log(`Wrote ${supplement.length} species to ${supplementPath}`)
 }
 

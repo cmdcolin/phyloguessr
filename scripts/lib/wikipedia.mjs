@@ -2,23 +2,19 @@
 // batched processing. Used by embed-organism-images, fix-scenario-images,
 // and (for the URL check) validate-pool-images.
 
+import { fetchJson, sleep } from './http.mjs'
+
 export function isWikipediaUrl(url) {
   return typeof url === 'string' && url.includes('upload.wikimedia.org')
 }
 
+// Resolves null when the article or its thumbnail does not exist; throws when
+// the lookup itself failed.
 export async function fetchWikipediaThumbnail(wikiTitle) {
-  try {
-    const res = await fetch(
-      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`,
-    )
-    if (!res.ok) {
-      return null
-    }
-    const data = await res.json()
-    return data.thumbnail?.source ?? null
-  } catch {
-    return null
-  }
+  const data = await fetchJson(
+    `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`,
+  )
+  return data?.thumbnail?.source ?? null
 }
 
 // Runs `fn` over `items` in batches of `concurrency`, waiting `delayMs`
@@ -34,7 +30,7 @@ export async function mapWithConcurrency(
     const values = await Promise.all(batch.map(item => fn(item)))
     batch.forEach((item, j) => results.set(keyOf(item), values[j]))
     if (i + concurrency < items.length) {
-      await new Promise(r => setTimeout(r, delayMs))
+      await sleep(delayMs)
     }
   }
   return results

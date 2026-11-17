@@ -4,12 +4,12 @@
 // public/taxonomy/easy-scenarios.json that the app fetches at runtime.
 // Files are emitted in alphabetical filename order for deterministic output.
 
-import { readFileSync, writeFileSync, readdirSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { readFileSync, readdirSync } from 'fs'
+import { join } from 'path'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(__dirname, '..')
+import { writeJsonAtomic } from './lib/json.mjs'
+import { ROOT } from './lib/paths.mjs'
+
 const SRC_DIR = join(ROOT, 'scenarios')
 const OUT = join(ROOT, 'public', 'taxonomy', 'easy-scenarios.json')
 
@@ -20,5 +20,5 @@ const scenarios = files.map(f =>
   JSON.parse(readFileSync(join(SRC_DIR, f), 'utf8')),
 )
 
-writeFileSync(OUT, JSON.stringify(scenarios, null, 2) + '\n')
+writeJsonAtomic(OUT, scenarios, { space: 2, trailingNewline: true })
 console.log(`Built ${OUT} from ${files.length} scenario files`)
