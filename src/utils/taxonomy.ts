@@ -580,7 +580,7 @@ function weightedPickFromBucket(clades: CladeEntry[]) {
   return bucket[Math.floor(Math.random() * bucket.length)]
 }
 
-const MICROBIAL_GROUP_NAMES = [
+const MICROBIAL_GROUP_NAMES = new Set([
   'Bacteria',
   'Archaea',
   'Fungi',
@@ -589,77 +589,63 @@ const MICROBIAL_GROUP_NAMES = [
   'Amoebozoa',
   'Euglenozoa',
   'Stramenopiles',
-  'Excavata',
   'Metamonada',
-  'Haptista',
   'Haptophyta',
   'Cryptophyceae',
   'Sar',
-] as const
+])
+
+const MACROSCOPIC_GROUP_NAMES = new Set([
+  'Agaricomycetes',
+  'Pezizomycetes',
+  'Lecanoromycetes',
+  'Phaeophyceae',
+])
 
 function getMicrobialGroup(taxId: number, data: TaxonomyData) {
-  let current = taxId
-  const seen = new Set<number>()
-  while (current !== 1 && !seen.has(current)) {
-    seen.add(current)
-    const name = data.names[String(current)]
-    if (name !== undefined) {
-      for (const group of MICROBIAL_GROUP_NAMES) {
-        if (name === group) {
-          return group
-        }
-      }
-    }
-    const parent = data.parents[String(current)]
-    if (parent === undefined || parent === current) {
-      break
-    }
-    current = parent
-  }
-  return undefined
+  const names = getLineageFromParents(taxId, data.parents).map(
+    id => data.names[String(id)] ?? '',
+  )
+  return names.some(name => MACROSCOPIC_GROUP_NAMES.has(name))
+    ? undefined
+    : names.find(name => MICROBIAL_GROUP_NAMES.has(name))
 }
 
-let microbialGroupCache:
-  | { pool: SpeciesPoolEntry[]; byGroup: Map<string, SpeciesPoolEntry[]> }
-  | undefined
-
-function getMicrobialGroups(pool: SpeciesPoolEntry[], data: TaxonomyData) {
-  if (microbialGroupCache?.pool === pool) {
-    return microbialGroupCache.byGroup
-  }
+function buildMicrobialGroups(pool: SpeciesPoolEntry[], data: TaxonomyData) {
   const byGroup = new Map<string, SpeciesPoolEntry[]>()
   for (const entry of pool) {
     const group = getMicrobialGroup(entry[0], data)
-    if (group) {
-      let bucket = byGroup.get(group)
-      if (!bucket) {
-        bucket = []
-        byGroup.set(group, bucket)
-      }
+    const bucket = group === undefined ? undefined : byGroup.get(group)
+    if (bucket) {
       bucket.push(entry)
+    } else if (group !== undefined) {
+      byGroup.set(group, [entry])
     }
   }
-  microbialGroupCache = { pool, byGroup }
-  return byGroup
+  return { pool, data, byGroup }
+}
+
+let microbialGroupCache: ReturnType<typeof buildMicrobialGroups> | undefined
+
+function getMicrobialGroups(pool: SpeciesPoolEntry[], data: TaxonomyData) {
+  const cached = microbialGroupCache
+  const groups =
+    cached?.pool === pool && cached.data === data
+      ? cached
+      : buildMicrobialGroups(pool, data)
+  microbialGroupCache = groups
+  return groups.byGroup
 }
 
 export function pickThreeMicrobialCrossKingdom(
   pool: SpeciesPoolEntry[],
   data: TaxonomyData,
 ) {
-  const byGroup = getMicrobialGroups(pool, data)
-  const groupNames = [...byGroup.keys()]
-  if (groupNames.length < 3) {
-    return undefined
-  }
-
-  for (let attempt = 0; attempt < 30; attempt++) {
-    const threeGroups = shuffled(groupNames).slice(0, 3)
-    const picks: SpeciesPoolEntry[] = []
-    for (const g of threeGroups) {
-      const bucket = byGroup.get(g)!
-      picks.push(bucket[Math.floor(Math.random() * bucket.length)])
-    }
+  const buckets = [...getMicrobialGroups(pool, data).values()]
+  for (let attempt = 0; buckets.length >= 3 && attempt < 30; attempt++) {
+    const picks = shuffled(buckets)
+      .slice(0, 3)
+      .map(bucket => bucket[Math.floor(Math.random() * bucket.length)])
     const taxIds: [number, number, number] = [
       picks[0][0],
       picks[1][0],
@@ -744,7 +730,8 @@ const rankScore: Partial<Record<string, number>> = {
   subphylum: 2.5,
   phylum: 2,
   kingdom: 1,
-  superkingdom: 0.5,
+  domain: 0.5,
+  realm: 0.5,
 }
 
 export function lcaClosenessScore(lca: LcaResult, data?: TaxonomyData) {

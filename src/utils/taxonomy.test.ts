@@ -23,6 +23,7 @@ import {
   pickThreeFromClade,
   pickThreeHardMode,
   pickThreeHardModeDistance,
+  pickThreeMicrobialCrossKingdom,
   searchTaxonNames,
   unpackTaxonomyData,
 } from './taxonomy.ts'
@@ -271,6 +272,18 @@ describe('lcaClosenessScore', () => {
     const deep = { taxId: 1, name: 'A', rank: 'genus', depth: 10 }
     const shallow = { taxId: 2, name: 'B', rank: 'genus', depth: 5 }
     expect(lcaClosenessScore(deep)).toBeGreaterThan(lcaClosenessScore(shallow))
+  })
+
+  it('scores domain and realm LCAs between kingdom and unranked roots', () => {
+    const kingdom = { taxId: 1, name: 'K', rank: 'kingdom', depth: 2 }
+    const domain = { taxId: 2, name: 'D', rank: 'domain', depth: 2 }
+    const realm = { taxId: 3, name: 'R', rank: 'realm', depth: 2 }
+    const root = { taxId: 4, name: 'root', rank: 'cellular root', depth: 2 }
+    expect(lcaClosenessScore(kingdom)).toBeGreaterThan(
+      lcaClosenessScore(domain),
+    )
+    expect(lcaClosenessScore(domain)).toBe(lcaClosenessScore(realm))
+    expect(lcaClosenessScore(domain)).toBeGreaterThan(lcaClosenessScore(root))
   })
 
   it('falls back to depth for unranked nodes without data', () => {
@@ -891,6 +904,49 @@ describe('tree-level hints agree with the taxonomy', () => {
       [8793, 'Rheidae'],
     ])
     expect([sharks[0], rheas[0]]).toEqual(['Selachii (shark)', 'Rheiformes'])
+  })
+})
+
+describe('pickThreeMicrobialCrossKingdom', () => {
+  const data: TaxonomyData = {
+    parents: {
+      '2': 1,
+      '10': 1,
+      '2157': 10,
+      '4751': 10,
+      '155619': 4751,
+      '100': 2,
+      '200': 2157,
+      '300': 155619,
+      '400': 4751,
+    },
+    names: {
+      '2': 'Bacteria',
+      '2157': 'Archaea',
+      '4751': 'Fungi',
+      '155619': 'Agaricomycetes',
+    },
+    ranks: {},
+  }
+  const bacterium: SpeciesPoolEntry = [100, 'bacterium', 'B']
+  const archaeon: SpeciesPoolEntry = [200, 'archaeon', 'A']
+  const mushroom: SpeciesPoolEntry = [300, 'mushroom', 'M']
+  const mould: SpeciesPoolEntry = [400, 'mould', 'F']
+
+  it('does not treat mushrooms as microorganisms', () => {
+    expect(
+      pickThreeMicrobialCrossKingdom([bacterium, archaeon, mushroom], data),
+    ).toBeUndefined()
+  })
+
+  it('draws one species from each of three microbial groups', () => {
+    const picks = pickThreeMicrobialCrossKingdom(
+      [bacterium, archaeon, mushroom, mould],
+      data,
+    )
+    expect(picks?.map(([id]) => id).toSorted((a, b) => a - b)).toEqual([
+      100, 200, 400,
+    ])
   })
 })
 
