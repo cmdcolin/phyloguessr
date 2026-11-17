@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { shuffled } from '../utils/format.ts'
 import { TOTAL_QUESTIONS, calculateMultiScore } from '../utils/scoring.ts'
+import { getDifficulty } from '../utils/storage.ts'
 import {
   findTaxId,
   getAllPairLcas,
@@ -14,14 +15,15 @@ import {
 import Button from './Button.tsx'
 import { useHints, useSeenCombos } from './gameHooks.ts'
 import GameOverScreen from './GameOverScreen.tsx'
+import { LoadingPanel, TimedOutPanel } from './GamePanels.tsx'
 import {
   buildRetryUrl,
   buildShareUrl,
   comboKey,
-  getDifficulty,
   loadRunFor,
   markUrlTimedOut,
   parseSharedIds,
+  poolEntryToOrganism,
   resolveOrganism,
   saveRun,
   toggleSelect,
@@ -37,6 +39,7 @@ import Timer from './Timer.tsx'
 import type { Organism } from '../data/organisms.ts'
 import type { SpeciesPoolEntry, TaxonomyData } from '../utils/taxonomy.ts'
 import type { RoundResult } from './GameOverScreen.tsx'
+import type { LoadingAction } from './GamePanels.tsx'
 import type { SavedRun } from './gameUtils.ts'
 import type { MultiResultData } from './MultiResultScreen.tsx'
 
@@ -99,9 +102,7 @@ export default function MultiGame() {
     null,
   )
   const [loadingMessage, setLoadingMessage] = useState('')
-  const [loadingAction, setLoadingAction] = useState<
-    'retry' | 'back' | undefined
-  >(undefined)
+  const [loadingAction, setLoadingAction] = useState<LoadingAction>(undefined)
   const {
     hints,
     hintLoading,
@@ -180,16 +181,7 @@ export default function MultiGame() {
         finalClade = hardResult.clade
       }
 
-      const orgs: Organism[] = picks.map(
-        ([taxId, commonName, scientificName, imageUrl]) => ({
-          commonName,
-          scientificName,
-          ncbiTaxId: taxId,
-          wikiTitle: scientificName.replace(/ /g, '_'),
-          group: 'multi',
-          imageUrl,
-        }),
-      )
+      const orgs = picks.map(entry => poolEntryToOrganism(entry, 'multi'))
 
       if (seenCombos.has(comboKey(orgs))) {
         continue
@@ -386,23 +378,13 @@ export default function MultiGame() {
       <Header />
 
       {state === 'loading' && (
-        <div className="loading">
-          {loadingMessage}
-          {loadingAction === 'retry' && (
-            <Button
-              onClick={() => {
-                void startRound()
-              }}
-            >
-              Retry
-            </Button>
-          )}
-          {loadingAction === 'back' && (
-            <Button variant="secondary" href="/custom">
-              ⏮ Back
-            </Button>
-          )}
-        </div>
+        <LoadingPanel
+          message={loadingMessage}
+          action={loadingAction}
+          onRetry={() => {
+            void startRound()
+          }}
+        />
       )}
 
       {state === 'selecting' && organisms.length > 0 && (
@@ -491,17 +473,12 @@ export default function MultiGame() {
       )}
 
       {state === 'timedOut' && (
-        <div className="timed-out">
-          <div className="result-banner wrong">Time's up!</div>
-          <div className="selecting-actions">
-            <Button onClick={handleRetry}>Try Again</Button>
-            <SkipButton
-              onClick={() => {
-                void startRound()
-              }}
-            />
-          </div>
-        </div>
+        <TimedOutPanel
+          onRetry={handleRetry}
+          onSkip={() => {
+            void startRound()
+          }}
+        />
       )}
 
       {state === 'result' && result && taxonomyData && (

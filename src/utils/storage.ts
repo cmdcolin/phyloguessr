@@ -4,3 +4,15 @@ export function sessionStorageGetItem(key: string) {
   }
   return null
 }
+
+export type Difficulty = ReturnType<typeof getDifficulty>
+
+export function getDifficulty() {
+  const saved =
+    typeof localStorage === 'undefined'
+      ? null
+      : localStorage.getItem('phyloDifficulty')
+  return saved === 'nolabels' || saved === 'hard' || saved === 'expert'
+    ? 'nolabels'
+    : 'normal'
+}

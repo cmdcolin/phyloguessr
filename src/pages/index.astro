@@ -57,32 +57,36 @@ import '../index.css'
   </div>
 </Layout>
 
-<script is:inline>
-  const diffBtns = document.querySelectorAll('.diff-btn')
+<script>
+  import { getDifficulty } from '../utils/storage.ts'
 
-  const saved = localStorage.getItem('phyloDifficulty')
-  const active =
-    saved === 'nolabels' || saved === 'hard' || saved === 'expert'
-      ? 'nolabels'
-      : 'normal'
+  const diffBtns = document.querySelectorAll<HTMLElement>('.diff-btn')
+
+  const active = getDifficulty()
   diffBtns.forEach(btn => {
     btn.classList.toggle('active', btn.dataset.difficulty === active)
   })
 
-  const modeSelector = document.querySelector('.mode-selector')
+  const modeSelector = document.querySelector<HTMLElement>('.mode-selector')
 
-  function showNotice(noticeId, btnId) {
+  function setDisplay(el: HTMLElement | null, display: string) {
+    if (el) {
+      el.style.display = display
+    }
+  }
+
+  function showNotice(noticeId: string, btnId: string) {
     document.getElementById(btnId)?.addEventListener('click', e => {
       e.preventDefault()
-      modeSelector.style.display = 'none'
-      document.getElementById(noticeId).style.display = 'block'
+      setDisplay(modeSelector, 'none')
+      setDisplay(document.getElementById(noticeId), 'block')
     })
   }
 
-  function hideNotice(noticeId, backBtnId) {
+  function hideNotice(noticeId: string, backBtnId: string) {
     document.getElementById(backBtnId)?.addEventListener('click', () => {
-      document.getElementById(noticeId).style.display = 'none'
-      modeSelector.style.display = 'flex'
+      setDisplay(document.getElementById(noticeId), 'none')
+      setDisplay(modeSelector, 'flex')
     })
   }
 

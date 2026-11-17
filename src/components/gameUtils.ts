@@ -7,6 +7,8 @@ import type { Organism } from '../data/organisms.ts'
 import type { SpeciesPoolEntry, TaxonomyData } from '../utils/taxonomy.ts'
 import type { RoundResult } from './GameOverScreen.tsx'
 
+export type { Difficulty } from '../utils/storage.ts'
+
 export function comboKey(orgs: { ncbiTaxId: number }[]) {
   return orgs
     .map(o => o.ncbiTaxId)
@@ -91,13 +93,18 @@ export function resolveOrganism(
   return resolveOrganismUtil(taxId, allOrganisms, pool, data)
 }
 
-export type Difficulty = 'normal' | 'nolabels'
-
-export function getDifficulty(): Difficulty {
-  if (typeof window === 'undefined') return 'normal'
-  const d = localStorage.getItem('phyloDifficulty')
-  if (d === 'nolabels' || d === 'hard' || d === 'expert') return 'nolabels'
-  return 'normal'
+export function poolEntryToOrganism(
+  [taxId, commonName, scientificName, imageUrl]: SpeciesPoolEntry,
+  group: string,
+) {
+  return {
+    commonName,
+    scientificName,
+    ncbiTaxId: taxId,
+    wikiTitle: scientificName.replace(/ /g, '_'),
+    group,
+    imageUrl,
+  }
 }
 
 export function toggleSelect(prev: number[], idx: number) {

@@ -7,6 +7,7 @@ import Button from './Button.tsx'
 import DiagramTree from './DiagramTree.tsx'
 import { MapToggle } from './MapToggle.tsx'
 import PhyloTree from './PhyloTree.tsx'
+import { ReportIssueLink } from './ReportIssueLink.tsx'
 import { ShareButton } from './ShareButton.tsx'
 import { TaxLink } from './TaxLink.tsx'
 
@@ -273,14 +274,10 @@ export default function ResultScreen({
       <div className="result-actions">
         <Button onClick={onPlayAgain}>Next</Button>
       </div>
-      <a
-        className="report-issue-link"
-        href={`https://github.com/cmdcolin/phyloguessr/issues/new?title=${encodeURIComponent(`Issue with: ${sister1.commonName}, ${sister2.commonName}, ${outgroup.commonName}`)}&body=${encodeURIComponent(`Organisms: ${sister1.commonName} (${sister1.scientificName}), ${sister2.commonName} (${sister2.scientificName}), ${outgroup.commonName} (${outgroup.scientificName})\n\nDescribe the issue:\n`)}`}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        Report issue with this answer
-      </a>
+      <ReportIssueLink
+        organisms={[sister1, sister2, outgroup]}
+        titlePrefix="Issue with"
+      />
     </div>
   )
 }

@@ -11,6 +11,7 @@ import { LineageBreadcrumbs } from './Breadcrumbs.tsx'
 import Button from './Button.tsx'
 import DiagramTree from './DiagramTree.tsx'
 import { MapToggle } from './MapToggle.tsx'
+import { ReportIssueLink } from './ReportIssueLink.tsx'
 import { ShareButton } from './ShareButton.tsx'
 import { TaxLink } from './TaxLink.tsx'
 
@@ -364,14 +365,7 @@ export default function MultiResultScreen({
       <div className="result-actions">
         <Button onClick={onPlayAgain}>Next</Button>
       </div>
-      <a
-        className="report-issue-link"
-        href={`https://github.com/cmdcolin/phyloguessr/issues/new?title=${encodeURIComponent(`Issue with multi: ${organisms.map(o => o.commonName).join(', ')}`)}&body=${encodeURIComponent(`Organisms: ${organisms.map(o => `${o.commonName} (${o.scientificName})`).join(', ')}\n\nDescribe the issue:\n`)}`}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        Report issue with this answer
-      </a>
+      <ReportIssueLink organisms={organisms} titlePrefix="Issue with multi" />
     </div>
   )
 }

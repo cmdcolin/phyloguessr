@@ -4,7 +4,7 @@ import { loadSurprisingScenarios } from '../data/surprisingFacts.ts'
 import { DISPLAY_TREE } from '../utils/cladePresets.ts'
 import { capitalize, shuffled } from '../utils/format.ts'
 import { TOTAL_QUESTIONS, calculateScore } from '../utils/scoring.ts'
-import { sessionStorageGetItem } from '../utils/storage.ts'
+import { getDifficulty, sessionStorageGetItem } from '../utils/storage.ts'
 import {
   buildContextDiagram,
   findClosestPairFromData,
@@ -20,14 +20,15 @@ import AdvancedTaxonSearch from './AdvancedTaxonSearch.tsx'
 import Button from './Button.tsx'
 import { useHints, useSeenCombos } from './gameHooks.ts'
 import GameOverScreen from './GameOverScreen.tsx'
+import { LoadingPanel, TimedOutPanel } from './GamePanels.tsx'
 import {
   buildRetryUrl,
   buildShareUrl,
   comboKey,
-  getDifficulty,
   loadRunFor,
   markUrlTimedOut,
   parseSharedIds,
+  poolEntryToOrganism,
   resolveOrganism,
   saveRun,
   toggleSelect,
@@ -51,6 +52,7 @@ import type {
   TaxonomyData,
 } from '../utils/taxonomy.ts'
 import type { RoundResult } from './GameOverScreen.tsx'
+import type { LoadingAction } from './GamePanels.tsx'
 import type { SavedRun } from './gameUtils.ts'
 
 type GameState =
@@ -190,9 +192,7 @@ export default function Game({ mode }: { mode: GameMode }) {
   )
   const [scenarios, setScenarios] = useState<SurprisingScenario[] | null>(null)
   const [loadingMessage, setLoadingMessage] = useState('')
-  const [loadingAction, setLoadingAction] = useState<
-    'retry' | 'back' | undefined
-  >(undefined)
+  const [loadingAction, setLoadingAction] = useState<LoadingAction>(undefined)
   const [shownScenarioIndices, setShownScenarioIndices] = useState<Set<number>>(
     () => {
       const saved: unknown = JSON.parse(
@@ -380,16 +380,7 @@ export default function Game({ mode }: { mode: GameMode }) {
             attemptClade = hardPick.clade
           }
 
-          const orgs: Organism[] = picks.map(
-            ([taxId, commonName, scientificName, imageUrl]) => ({
-              commonName,
-              scientificName,
-              ncbiTaxId: taxId,
-              wikiTitle: scientificName.replace(/ /g, '_'),
-              group: mode,
-              imageUrl,
-            }),
-          )
+          const orgs = picks.map(entry => poolEntryToOrganism(entry, mode))
 
           const taxIds: [number, number, number] = [
             orgs[0].ncbiTaxId,
@@ -734,23 +725,13 @@ export default function Game({ mode }: { mode: GameMode }) {
       )}
 
       {state === 'loading' && (
-        <div className="loading">
-          {loadingMessage}
-          {loadingAction === 'retry' && (
-            <Button
-              onClick={() => {
-                void startRound()
-              }}
-            >
-              Retry
-            </Button>
-          )}
-          {loadingAction === 'back' && (
-            <Button variant="secondary" href="/custom">
-              ⏮ Back
-            </Button>
-          )}
-        </div>
+        <LoadingPanel
+          message={loadingMessage}
+          action={loadingAction}
+          onRetry={() => {
+            void startRound()
+          }}
+        />
       )}
 
       {state === 'selecting' && round && (
@@ -839,13 +820,7 @@ export default function Game({ mode }: { mode: GameMode }) {
       )}
 
       {state === 'timedOut' && round && (
-        <div className="timed-out">
-          <div className="result-banner wrong">Time's up!</div>
-          <div className="selecting-actions">
-            <Button onClick={handleRetry}>Try Again</Button>
-            <SkipButton onClick={handleSkip} />
-          </div>
-        </div>
+        <TimedOutPanel onRetry={handleRetry} onSkip={handleSkip} />
       )}
 
       {state === 'result' && result && taxonomyData && round && (
