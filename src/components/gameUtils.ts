@@ -93,20 +93,6 @@ export function resolveOrganism(
   return resolveOrganismUtil(taxId, allOrganisms, pool, data)
 }
 
-export function poolEntryToOrganism(
-  [taxId, commonName, scientificName, imageUrl]: SpeciesPoolEntry,
-  group: string,
-) {
-  return {
-    commonName,
-    scientificName,
-    ncbiTaxId: taxId,
-    wikiTitle: scientificName.replace(/ /g, '_'),
-    group,
-    imageUrl,
-  }
-}
-
 export function toggleSelect(prev: number[], idx: number) {
   if (prev.includes(idx)) {
     return prev.filter(i => i !== idx)

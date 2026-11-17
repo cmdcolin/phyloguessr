@@ -15,6 +15,7 @@ import {
   pickThreeFromClade,
   pickThreeHardModeDistance,
   pickThreeMicrobialCrossKingdom,
+  poolEntryToOrganism,
 } from '../utils/taxonomy.ts'
 import AdvancedTaxonSearch from './AdvancedTaxonSearch.tsx'
 import Button from './Button.tsx'
@@ -28,7 +29,6 @@ import {
   loadRunFor,
   markUrlTimedOut,
   parseSharedIds,
-  poolEntryToOrganism,
   resolveOrganism,
   saveRun,
   toggleSelect,

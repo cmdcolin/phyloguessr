@@ -11,6 +11,7 @@ import {
   loadTaxonomyData,
   pickNFromClade,
   pickNHardModeDistance,
+  poolEntryToOrganism,
 } from '../utils/taxonomy.ts'
 import Button from './Button.tsx'
 import { useHints, useSeenCombos } from './gameHooks.ts'
@@ -23,7 +24,6 @@ import {
   loadRunFor,
   markUrlTimedOut,
   parseSharedIds,
-  poolEntryToOrganism,
   resolveOrganism,
   saveRun,
   toggleSelect,
