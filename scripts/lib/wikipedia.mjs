@@ -8,11 +8,13 @@ export function isWikipediaUrl(url) {
   return typeof url === 'string' && url.includes('upload.wikimedia.org')
 }
 
-// Resolves null when the article or its thumbnail does not exist; throws when
-// the lookup itself failed.
+// Resolves null when the article or its thumbnail does not exist, or the title
+// is one Wikipedia rejects (400, e.g. "[Haemophilus] ducreyi"); throws when the
+// lookup itself failed.
 export async function fetchWikipediaThumbnail(wikiTitle) {
   const data = await fetchJson(
     `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`,
+    { missStatuses: [400, 404] },
   )
   return data?.thumbnail?.source ?? null
 }

@@ -15,10 +15,11 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-import { fetchJson, sleep } from './lib/http.mjs'
+import { sleep } from './lib/http.mjs'
 import { loadImageCache, saveImageCache } from './lib/image-cache.mjs'
 import { writeJsonAtomic } from './lib/json.mjs'
 import { ROOT } from './lib/paths.mjs'
+import { fetchWikipediaThumbnail } from './lib/wikipedia.mjs'
 
 const POOL_PATH = join(ROOT, 'public', 'taxonomy', 'species-pool.json')
 
@@ -35,11 +36,8 @@ function isCacheStale(entry) {
   return Date.now() - entry.ts > REFRESH_MAX_AGE_MS
 }
 
-async function checkWikipediaImage(scientificName) {
-  const wikiTitle = scientificName.replace(/ /g, '_')
-  const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`
-  const data = await fetchJson(url)
-  return data?.thumbnail?.source ?? null
+function checkWikipediaImage(scientificName) {
+  return fetchWikipediaThumbnail(scientificName.replace(/ /g, '_'))
 }
 
 async function processInBatches(pool, cache) {

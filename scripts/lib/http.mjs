@@ -1,8 +1,9 @@
 // Fetch helpers that keep "the resource does not exist" apart from "we could
-// not find out". A 404 resolves to null (a definite miss). Rate limiting (429),
-// server errors (5xx) and network failures are retried with exponential
-// backoff, honouring Retry-After, and then throw. Any other status throws
-// straight away. Callers must never record a thrown error as a miss.
+// not find out". A 404, or any status in `missStatuses`, resolves to null (a
+// definite miss). Rate limiting (429), server errors (5xx) and network failures
+// are retried with exponential backoff, honouring Retry-After, and then throw.
+// Any other status throws straight away. Callers must never record a thrown
+// error as a miss.
 
 export const USER_AGENT = 'PhyloGuessr/1.0 (https://phyloguessr.com)'
 
@@ -34,7 +35,7 @@ function retryAfterMs(res) {
 
 export async function fetchWithRetry(
   url,
-  { retries = 4, baseDelayMs = 1000, init = {} } = {},
+  { retries = 4, baseDelayMs = 1000, init = {}, missStatuses = [404] } = {},
 ) {
   const options = {
     ...init,
@@ -51,10 +52,11 @@ export async function fetchWithRetry(
       lastDetail = `network error: ${outcome.error.message}`
     } else if (outcome.res.ok) {
       return outcome.res
-    } else if (outcome.res.status === 404) {
+    } else if (missStatuses.includes(outcome.res.status)) {
       return null
     } else if (RETRYABLE_STATUSES.has(outcome.res.status)) {
       lastDetail = `HTTP ${outcome.res.status}`
+      await outcome.res.body?.cancel()
     } else {
       throw new HttpError(url, `HTTP ${outcome.res.status}`)
     }
