@@ -301,41 +301,57 @@ export function findTaxId(query: string, data: TaxonomyData) {
       return id
     }
   }
-  return findTaxIdByName(trimmed, data)
-}
-
-export function findTaxIdByName(query: string, data: TaxonomyData) {
-  const lower = query.toLowerCase()
-  for (const [id, name] of Object.entries(data.names)) {
-    if (name?.toLowerCase() === lower) {
-      return Number(id)
-    }
-  }
-  return undefined
+  return getNameIndex(data).idByLowerName.get(trimmed.toLowerCase())
 }
 
 const speciesRanks = new Set(['species', 'subspecies', 'varietas', 'forma'])
 
+function buildNameIndex(data: TaxonomyData) {
+  const idByLowerName = new Map<string, number>()
+  const searchable: {
+    lower: string
+    match: { id: string; name: string; rank: string }
+  }[] = []
+  for (const [id, name] of Object.entries(data.names)) {
+    if (name !== undefined) {
+      const lower = name.toLowerCase()
+      const rank = data.ranks[id] ?? ''
+      if (!idByLowerName.has(lower)) {
+        idByLowerName.set(lower, Number(id))
+      }
+      if (!speciesRanks.has(rank)) {
+        searchable.push({ lower, match: { id, name, rank } })
+      }
+    }
+  }
+  return { idByLowerName, searchable }
+}
+
+const nameIndexCache = new WeakMap<
+  TaxonomyData,
+  ReturnType<typeof buildNameIndex>
+>()
+
+function getNameIndex(data: TaxonomyData) {
+  const index = nameIndexCache.get(data) ?? buildNameIndex(data)
+  nameIndexCache.set(data, index)
+  return index
+}
+
 export function searchTaxonNames(query: string, data: TaxonomyData, limit = 8) {
   const lower = query.toLowerCase()
-  if (lower.length < 2) {
-    return []
-  }
   const prefixMatches: { id: string; name: string; rank: string }[] = []
   const containsMatches: { id: string; name: string; rank: string }[] = []
-  for (const [id, name] of Object.entries(data.names)) {
-    const rank = data.ranks[id] ?? ''
-    if (name === undefined || speciesRanks.has(rank)) {
-      continue
-    }
-    const nameLower = name.toLowerCase()
-    if (nameLower.startsWith(lower)) {
-      prefixMatches.push({ id, name, rank })
+  if (lower.length >= 2) {
+    for (const { lower: nameLower, match } of getNameIndex(data).searchable) {
       if (prefixMatches.length >= limit) {
         break
       }
-    } else if (nameLower.includes(lower) && containsMatches.length < limit) {
-      containsMatches.push({ id, name, rank })
+      if (nameLower.startsWith(lower)) {
+        prefixMatches.push(match)
+      } else if (nameLower.includes(lower) && containsMatches.length < limit) {
+        containsMatches.push(match)
+      }
     }
   }
   return [...prefixMatches, ...containsMatches].slice(0, limit)

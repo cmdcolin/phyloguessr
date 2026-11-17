@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { DISPLAY_TREE } from '../utils/cladePresets.ts'
 import { findTaxId, searchTaxonNames } from '../utils/taxonomy.ts'
@@ -15,59 +15,46 @@ function ResolvedStatus({
   taxonomyData: TaxonomyData
   resolvedTaxId: number | undefined
 }) {
-  if (trimmed === 'micro') {
-    return (
-      <p className="clade-resolved">
-        <span className="clade-check">✓</span> Microorganisms (cross-kingdom)
-      </p>
-    )
-  }
-  if (/^\d+$/.test(trimmed)) {
-    const name = taxonomyData.names[trimmed]
-    const hasParent = taxonomyData.parents[trimmed] !== undefined
-    if (name !== undefined || hasParent) {
-      const rank = taxonomyData.ranks[trimmed]
-      return (
-        <p className="clade-resolved">
-          <span className="clade-check">✓</span> {name ?? `Taxon ${trimmed}`}
-          {rank !== undefined ? ` (${rank})` : ''}
-        </p>
-      )
-    }
-    return (
-      <p className="clade-error">
-        <span className="clade-x">✕</span> No taxon found for ID {trimmed}
-      </p>
-    )
-  }
-  if (resolvedTaxId !== undefined) {
-    const name = taxonomyData.names[String(resolvedTaxId)]
-    const rank = taxonomyData.ranks[String(resolvedTaxId)]
-    return (
-      <p className="clade-resolved">
-        <span className="clade-check">✓</span> {name ?? trimmed}
-        {rank !== undefined ? ` (${rank})` : ''}
-      </p>
-    )
-  }
-  return (
+  const rank =
+    resolvedTaxId === undefined
+      ? undefined
+      : taxonomyData.ranks[String(resolvedTaxId)]
+  return trimmed === 'micro' ? (
+    <p className="clade-resolved">
+      <span className="clade-check">✓</span> Microorganisms (cross-kingdom)
+    </p>
+  ) : resolvedTaxId !== undefined ? (
+    <p className="clade-resolved">
+      <span className="clade-check">✓</span>{' '}
+      {taxonomyData.names[String(resolvedTaxId)] ?? `Taxon ${resolvedTaxId}`}
+      {rank !== undefined ? ` (${rank})` : ''}
+    </p>
+  ) : (
     <p className="clade-error">
-      <span className="clade-x">✕</span> No taxon found for "{trimmed}"
+      <span className="clade-x">✕</span>{' '}
+      {isNumericId(trimmed)
+        ? `No taxon found for ID ${trimmed}`
+        : `No taxon found for "${trimmed}"`}
     </p>
   )
 }
 
+function isNumericId(s: string) {
+  return /^\d+$/.test(s)
+}
+
 function buildPlayUrl(trimmed: string, resolvedTaxId: number | undefined) {
-  const params = new URLSearchParams()
-  if (trimmed === 'micro') {
-    params.set('id', 'micro')
-  } else if (/^\d+$/.test(trimmed)) {
-    params.set('id', trimmed)
-  } else if (resolvedTaxId !== undefined) {
-    params.set('id', String(resolvedTaxId))
-  }
-  const qs = params.toString()
-  return `/random${qs ? `?${qs}` : ''}`
+  const id =
+    trimmed === 'micro'
+      ? 'micro'
+      : resolvedTaxId !== undefined
+        ? String(resolvedTaxId)
+        : isNumericId(trimmed)
+          ? trimmed
+          : undefined
+  return id === undefined
+    ? '/random'
+    : `/random?${new URLSearchParams({ id }).toString()}`
 }
 
 export default function AdvancedTaxonSearch({
@@ -79,29 +66,24 @@ export default function AdvancedTaxonSearch({
   const [showSuggestions, setShowSuggestions] = useState(false)
 
   const trimmed = cladeFilter.trim()
-  const isNumeric = trimmed.length > 0 && /^\d+$/.test(trimmed)
 
   const resolvedTaxId =
-    taxonomyData && trimmed.length >= 2 && trimmed !== 'micro' && !isNumeric
+    taxonomyData &&
+    trimmed !== 'micro' &&
+    (trimmed.length >= 2 || isNumericId(trimmed))
       ? findTaxId(trimmed, taxonomyData)
       : undefined
 
-  const numericFound =
-    isNumeric && taxonomyData
-      ? taxonomyData.names[trimmed] !== undefined ||
-        taxonomyData.parents[trimmed] !== undefined
-      : false
-
   const isValid =
-    !taxonomyData ||
-    trimmed === 'micro' ||
-    numericFound ||
-    resolvedTaxId !== undefined
+    !taxonomyData || trimmed === 'micro' || resolvedTaxId !== undefined
 
-  const suggestions =
-    showSuggestions && taxonomyData
-      ? searchTaxonNames(cladeFilter, taxonomyData)
-      : []
+  const suggestions = useMemo(
+    () =>
+      showSuggestions && taxonomyData
+        ? searchTaxonNames(cladeFilter, taxonomyData)
+        : [],
+    [showSuggestions, cladeFilter, taxonomyData],
+  )
 
   return (
     <details className="advanced-tree-details">
@@ -143,9 +125,7 @@ export default function AdvancedTaxonSearch({
               onChange={e => {
                 setCladeFilter(e.target.value)
               }}
-              onBlur={() => {
-                setTimeout(() => setShowSuggestions(false), 150)
-              }}
+              onBlur={() => setShowSuggestions(false)}
               onFocus={() => setShowSuggestions(true)}
             />
             {suggestions.length > 0 && (

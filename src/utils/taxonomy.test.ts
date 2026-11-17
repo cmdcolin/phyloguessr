@@ -10,6 +10,7 @@ import {
   buildContextDiagram,
   buildTreeFromLineages,
   findClosestPairFromData,
+  findTaxId,
   getAllPairLcas,
   getLineageFromParents,
   lcaClosenessScore,
@@ -22,6 +23,7 @@ import {
   pickThreeFromClade,
   pickThreeHardMode,
   pickThreeHardModeDistance,
+  searchTaxonNames,
   unpackTaxonomyData,
 } from './taxonomy.ts'
 
@@ -889,6 +891,25 @@ describe('tree-level hints agree with the taxonomy', () => {
       [8793, 'Rheidae'],
     ])
     expect([sharks[0], rheas[0]]).toEqual(['Selachii (shark)', 'Rheiformes'])
+  })
+})
+
+describe('taxon name lookup', () => {
+  const data = makeMockData()
+
+  it('finds tax IDs by number or case-insensitive name', () => {
+    expect(findTaxId('20', data)).toBe(20)
+    expect(findTaxId('  plants ', data)).toBe(20)
+    expect(findTaxId('Fungi', data)).toBeUndefined()
+  })
+
+  it('lists prefix matches before substring matches and skips species', () => {
+    expect(searchTaxonNames('an', data).map(m => m.name)).toEqual([
+      'Animals',
+      'Plants',
+    ])
+    expect(searchTaxonNames('species', data)).toEqual([])
+    expect(searchTaxonNames('a', data)).toEqual([])
   })
 })
 
