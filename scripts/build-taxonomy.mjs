@@ -645,16 +645,20 @@ async function main() {
   console.log('Compressing intermediate chains...')
   compressChains(ancestorTree)
 
-  // Write output files
+  const compact = toCompactFormat(ancestorTree)
+  const resolvablePool = sampledPool.filter(entry => entry[0] in compact.D)
+  console.log(
+    `  Dropped ${sampledPool.length - resolvablePool.length} pool species without a parents.json entry`,
+  )
+
   mkdirSync(OUT_DIR, { recursive: true })
 
   const poolPath = join(OUT_DIR, 'species-pool.json')
   console.log('Writing species-pool.json...')
-  writeJsonAtomic(poolPath, sampledPool)
+  writeJsonAtomic(poolPath, resolvablePool)
 
   // Write compact format: { R: rankList, D: { id: [parent, name, rankIndex] } }
   console.log('Writing parents.json (compact format)...')
-  const compact = toCompactFormat(ancestorTree)
   writeJsonAtomic(join(OUT_DIR, 'parents.json'), compact)
 
   const poolStats = statSync(join(OUT_DIR, 'species-pool.json'))
