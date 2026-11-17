@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { CURATED_MICROORGANISMS } from '../../scripts/curated-microorganisms.mjs'
 import cladeHints from '../data/clade-hints.json'
 import { organisms } from '../data/organisms.ts'
+import { isScenario } from '../data/surprisingFacts.ts'
 import {
   buildContextDiagram,
   buildTreeFromLineages,
@@ -36,15 +37,12 @@ import type {
   TreeNode,
 } from './taxonomy.ts'
 
-function loadTaxonomyFile(path: string): TaxonomyData {
-  try {
-    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
-    return isCompactTaxonomyData(raw)
-      ? unpackTaxonomyData(raw)
-      : { parents: {}, names: {}, ranks: {} }
-  } catch {
-    return { parents: {}, names: {}, ranks: {} }
+function loadTaxonomyFile(path: string) {
+  const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
+  if (!isCompactTaxonomyData(raw)) {
+    throw new Error(`Malformed taxonomy data in ${path}`)
   }
+  return unpackTaxonomyData(raw)
 }
 
 function findNode(node: TreeNode, label: string): boolean {
@@ -61,41 +59,6 @@ function chainLabels(nodes: [number, string][]) {
     [],
   )
   return labelsDown(treeNodeToDiagramNode(top, new Map()))
-}
-
-interface ScenarioOrganism {
-  ncbiTaxId: number
-  commonName: string
-}
-
-interface Scenario {
-  difficulty: unknown
-  organisms: ScenarioOrganism[]
-  correctPair?: string[]
-}
-
-function isScenarioOrganism(value: unknown): value is ScenarioOrganism {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'ncbiTaxId' in value &&
-    typeof value.ncbiTaxId === 'number' &&
-    'commonName' in value &&
-    typeof value.commonName === 'string'
-  )
-}
-
-function isScenario(value: unknown): value is Scenario {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'organisms' in value &&
-    Array.isArray(value.organisms) &&
-    value.organisms.every(isScenarioOrganism) &&
-    (!('correctPair' in value) ||
-      (Array.isArray(value.correctPair) &&
-        value.correctPair.every((name: unknown) => typeof name === 'string')))
-  )
 }
 
 // A small mock taxonomy tree:
@@ -202,21 +165,14 @@ describe('findClosestPairFromData', () => {
     expect(result.overallLca.name).toBe('Eukaryota')
   })
 
-  it('gives wrong answer when a taxId is missing from parents (documents the bug)', () => {
-    // If taxId 21 is missing, its lineage is [21, 1] (length 2).
-    // LCA(21,22) = root (depth 1), LCA(22,31) = Eukaryota (depth 2)
-    // So 22+31 wins instead of 21+22.
-    const brokenData: TaxonomyData = {
-      ...data,
-      parents: { ...data.parents },
-    }
-    delete brokenData.parents['21']
+  it('treats a taxon missing from parents as an outgroup under the root', () => {
+    const orphanData: TaxonomyData = { ...data, parents: { ...data.parents } }
+    delete orphanData.parents['21']
 
-    const result = findClosestPairFromData([21, 22, 31], brokenData)
-    // With broken data, it picks the WRONG pair
-    expect(new Set([result.sister1TaxId, result.sister2TaxId])).not.toEqual(
-      new Set([21, 22]),
-    )
+    const result = findClosestPairFromData([21, 22, 31], orphanData)
+    expect(result.outgroupTaxId).toBe(21)
+    expect(result.sisterLca.taxId).toBe(10)
+    expect(result.overallLca.taxId).toBe(1)
   })
 })
 
@@ -547,7 +503,7 @@ describe('compact format round-trip', () => {
 })
 
 describe('all curated organisms have valid taxonomy data', () => {
-  const data = loadTaxonomyFile(
+  const data: TaxonomyData = loadTaxonomyFile(
     resolve(__dirname, '../../public/taxonomy/parents.json'),
   )
 
@@ -607,26 +563,24 @@ describe('curated microorganisms have valid taxonomy data', () => {
 })
 
 describe('easy-mode data consistency', () => {
-  const easyData = loadTaxonomyFile(
+  const easyData: TaxonomyData = loadTaxonomyFile(
     resolve(__dirname, '../../public/taxonomy/parents-easy.json'),
   )
 
-  let parsed: unknown = []
-  try {
-    parsed = JSON.parse(
-      readFileSync(
-        resolve(__dirname, '../../public/taxonomy/easy-scenarios.json'),
-        'utf8',
-      ),
-    )
-  } catch {
-    // file missing — tests below will pass vacuously, flagging in CI only when file exists
-  }
-
+  const parsed: unknown = JSON.parse(
+    readFileSync(
+      resolve(__dirname, '../../public/taxonomy/easy-scenarios.json'),
+      'utf8',
+    ),
+  )
   const scenarios = Array.isArray(parsed) ? parsed.filter(isScenario) : []
 
-  it('every scenario has organisms and a well-formed correctPair', () => {
-    expect(scenarios.length).toBe(Array.isArray(parsed) ? parsed.length : 0)
+  it('every scenario is well-formed', () => {
+    expect(Array.isArray(parsed)).toBe(true)
+    const malformed = (Array.isArray(parsed) ? parsed : []).flatMap(
+      (scenario: unknown, i) => (isScenario(scenario) ? [] : [i]),
+    )
+    expect(malformed).toEqual([])
   })
 
   it('all organisms.ts taxIds present in easy taxonomy', () => {
@@ -673,15 +627,6 @@ describe('easy-mode data consistency', () => {
         }
       }
     }
-    expect(bad).toEqual([])
-  })
-
-  it('every scenario has an easy or tricky difficulty', () => {
-    const bad = scenarios
-      .map((s, i) => ({ scenario: i, difficulty: s.difficulty }))
-      .filter(
-        ({ difficulty }) => difficulty !== 'easy' && difficulty !== 'tricky',
-      )
     expect(bad).toEqual([])
   })
 
