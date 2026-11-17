@@ -49,6 +49,12 @@ export default function PhyloTree({
   // root node y = midpoint between inner node and outgroup
   const rootY = (innerY + y3) / 2
 
+  const leaves = [
+    { org: sister1, y: y1, dotColor: 'var(--accent-tree)' },
+    { org: sister2, y: y2, dotColor: 'var(--accent-tree)' },
+    { org: outgroup, y: y3, dotColor: 'GrayText' },
+  ]
+
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="phylo-tree">
       <defs>
@@ -168,11 +174,7 @@ export default function PhyloTree({
       )}
 
       {/* Leaf images and labels */}
-      {[
-        { org: sister1, y: y1 },
-        { org: sister2, y: y2 },
-        { org: outgroup, y: y3 },
-      ].map(({ org, y }) => {
+      {leaves.map(({ org, y }) => {
         const imgUrl = images[org.ncbiTaxId]
         const textX = leafX + 8 + (imgUrl != null ? imgSize + 6 : 0)
         return (
@@ -232,58 +234,44 @@ export default function PhyloTree({
       })}
 
       {/* Leaf dots */}
-      <circle
-        cx={leafX}
-        cy={y1}
-        r={4}
-        fill={organismColors?.[sister1.ncbiTaxId] ?? 'var(--accent-tree)'}
-      />
-      <circle
-        cx={leafX}
-        cy={y2}
-        r={4}
-        fill={organismColors?.[sister2.ncbiTaxId] ?? 'var(--accent-tree)'}
-      />
-      <circle
-        cx={leafX}
-        cy={y3}
-        r={4}
-        fill={organismColors?.[outgroup.ncbiTaxId] ?? 'GrayText'}
-      />
+      {leaves.map(({ org, y, dotColor }) => (
+        <circle
+          key={org.ncbiTaxId}
+          cx={leafX}
+          cy={y}
+          r={4}
+          fill={organismColors?.[org.ncbiTaxId] ?? dotColor}
+        />
+      ))}
 
       {/* User selection arrows */}
-      {[
-        { org: sister1, y: y1 },
-        { org: sister2, y: y2 },
-        { org: outgroup, y: y3 },
-      ].map(({ org, y }) => {
-        if (!userSelectedTaxIds.has(org.ncbiTaxId)) {
-          return null
-        }
-        const arrowY = y + 16
-        const arrowBase = leafX - 16
-        const arrowTip = leafX - 6
-        const choiceColor = correct === false ? 'var(--error)' : 'white'
-        return (
-          <g key={`arrow-${org.ncbiTaxId}`}>
-            <text
-              x={arrowBase - 3}
-              y={arrowY + 3.5}
-              fontSize={9}
-              fill={choiceColor}
-              fontWeight="bold"
-              textAnchor="end"
-            >
-              your choice
-            </text>
-            <polygon
-              points={`${arrowBase},${arrowY - 5} ${arrowBase},${arrowY + 5} ${arrowTip},${arrowY}`}
-              fill={choiceColor}
-              opacity={0.85}
-            />
-          </g>
-        )
-      })}
+      {leaves
+        .filter(({ org }) => userSelectedTaxIds.has(org.ncbiTaxId))
+        .map(({ org, y }) => {
+          const arrowY = y + 16
+          const arrowBase = leafX - 16
+          const arrowTip = leafX - 6
+          const choiceColor = correct === false ? 'var(--error)' : 'white'
+          return (
+            <g key={`arrow-${org.ncbiTaxId}`}>
+              <text
+                x={arrowBase - 3}
+                y={arrowY + 3.5}
+                fontSize={9}
+                fill={choiceColor}
+                fontWeight="bold"
+                textAnchor="end"
+              >
+                your choice
+              </text>
+              <polygon
+                points={`${arrowBase},${arrowY - 5} ${arrowBase},${arrowY + 5} ${arrowTip},${arrowY}`}
+                fill={choiceColor}
+                opacity={0.85}
+              />
+            </g>
+          )
+        })}
     </svg>
   )
 }

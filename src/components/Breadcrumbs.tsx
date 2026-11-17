@@ -1,5 +1,3 @@
-import { Fragment } from 'react'
-
 import { capitalize, formatRank } from '../utils/format.ts'
 import { ncbiTaxonomyUrl, wikipediaUrl } from '../utils/links.ts'
 import { getLineageFromParents } from '../utils/taxonomy.ts'
@@ -177,16 +175,15 @@ export function LineageBreadcrumbs({
   return (
     <div className="lineage-breadcrumbs">
       {sortedIndices.map(idx => (
-        <Fragment key={organisms[idx].ncbiTaxId}>
-          <OrganismBreadcrumbs
-            organism={organisms[idx]}
-            taxonomyData={taxonomyData}
-            color={organismColors?.[organisms[idx].ncbiTaxId]}
-            isUserPick={userSelectedTaxIds?.has(organisms[idx].ncbiTaxId)}
-            correct={correct}
-            startIndex={startIndex}
-          />
-        </Fragment>
+        <OrganismBreadcrumbs
+          key={organisms[idx].ncbiTaxId}
+          organism={organisms[idx]}
+          taxonomyData={taxonomyData}
+          color={organismColors?.[organisms[idx].ncbiTaxId]}
+          isUserPick={userSelectedTaxIds?.has(organisms[idx].ncbiTaxId)}
+          correct={correct}
+          startIndex={startIndex}
+        />
       ))}
     </div>
   )
