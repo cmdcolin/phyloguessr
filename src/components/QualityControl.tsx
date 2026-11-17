@@ -10,9 +10,13 @@ import type { SpeciesPoolEntry, TaxonomyData } from '../utils/taxonomy.ts'
 
 const STORAGE_KEY = 'phylo-flagged-species'
 const SORT_KEYS = ['name', 'kingdom', 'phylum'] as const
+const FILTER_MODES = ['all', 'flagged', 'unflagged', 'broken-img'] as const
 const PAGE_SIZE = 60
 
-type FilterMode = 'all' | 'flagged' | 'unflagged' | 'broken-img'
+type FilterMode = (typeof FILTER_MODES)[number]
+type WikipediaNames = Partial<
+  Record<string, { wpTitle: string; wdLabel: string }>
+>
 type NameSource = 'wikipedia' | 'ncbi' | 'scientific-only'
 
 function flaggedTaxId(entry: unknown) {
@@ -24,6 +28,26 @@ function flaggedTaxId(entry: unknown) {
         typeof entry.taxId === 'number'
       ? entry.taxId
       : undefined
+}
+
+function parseWikipediaNames(json: unknown) {
+  const names: WikipediaNames = {}
+  if (typeof json === 'object' && json !== null) {
+    const entries: [string, unknown][] = Object.entries(json)
+    for (const [taxId, value] of entries) {
+      if (
+        typeof value === 'object' &&
+        value !== null &&
+        'wpTitle' in value &&
+        typeof value.wpTitle === 'string' &&
+        'wdLabel' in value &&
+        typeof value.wdLabel === 'string'
+      ) {
+        names[taxId] = { wpTitle: value.wpTitle, wdLabel: value.wdLabel }
+      }
+    }
+  }
+  return names
 }
 
 function loadFlagged() {
@@ -145,16 +169,14 @@ export default function QualityControl() {
   const [saveStatus, setSaveStatus] = useState('')
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const [wpNames, setWpNames] = useState<
-    Partial<Record<string, { wpTitle: string; wdLabel: string }>>
-  >({})
+  const [wpNames, setWpNames] = useState<WikipediaNames>({})
 
   useEffect(() => {
     void Promise.all([
       loadSpeciesPool(),
       loadTaxonomyData(),
       fetch('/taxonomy/wikipedia-names.json')
-        .then(r => (r.ok ? r.json() : {}))
+        .then(async r => (r.ok ? parseWikipediaNames(await r.json()) : {}))
         .catch(() => ({})),
     ]).then(([p, d, wp]) => {
       setPool(p)
@@ -281,28 +303,26 @@ export default function QualityControl() {
   ])
 
   const sorted = useMemo(() => {
-    const arr = [...filtered]
-    if (sortBy === 'kingdom') {
-      arr.sort((a, b) => {
-        const ta = taxonomyLookup.get(a[0])
-        const tb = taxonomyLookup.get(b[0])
-        return (ta?.kingdom ?? '').localeCompare(tb?.kingdom ?? '')
-      })
-    } else if (sortBy === 'phylum') {
-      arr.sort((a, b) => {
-        const ta = taxonomyLookup.get(a[0])
-        const tb = taxonomyLookup.get(b[0])
-        return (ta?.phylum ?? '').localeCompare(tb?.phylum ?? '')
-      })
-    } else {
-      arr.sort((a, b) => (a[1] || a[2]).localeCompare(b[1] || b[2]))
-    }
-    return arr
+    return sortBy === 'name'
+      ? filtered.toSorted((a, b) => (a[1] || a[2]).localeCompare(b[1] || b[2]))
+      : filtered.toSorted((a, b) =>
+          (taxonomyLookup.get(a[0])?.[sortBy] ?? '').localeCompare(
+            taxonomyLookup.get(b[0])?.[sortBy] ?? '',
+          ),
+        )
   }, [filtered, sortBy, taxonomyLookup])
 
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE)
   const safePage = Math.min(page, Math.max(0, totalPages - 1))
   const paged = sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
+
+  const flaggedEntries = useMemo(
+    () =>
+      pool
+        .filter(e => flagged.has(e[0]))
+        .map(e => ({ taxId: e[0], commonName: e[1], scientificName: e[2] })),
+    [pool, flagged],
+  )
 
   const toggleFlag = useCallback((taxId: number) => {
     setFlagged(prev => {
@@ -318,10 +338,7 @@ export default function QualityControl() {
   }, [])
 
   const exportFlagged = useCallback(() => {
-    const entries = pool
-      .filter(e => flagged.has(e[0]))
-      .map(e => ({ taxId: e[0], commonName: e[1], scientificName: e[2] }))
-    const blob = new Blob([JSON.stringify(entries, null, 2)], {
+    const blob = new Blob([JSON.stringify(flaggedEntries, null, 2)], {
       type: 'application/json',
     })
     const url = URL.createObjectURL(blob)
@@ -330,7 +347,7 @@ export default function QualityControl() {
     a.download = 'flagged-species.json'
     a.click()
     URL.revokeObjectURL(url)
-  }, [pool, flagged])
+  }, [flaggedEntries])
 
   const importFlagged = useCallback(() => {
     const input = document.createElement('input')
@@ -381,23 +398,20 @@ export default function QualityControl() {
   }, [flagged])
 
   const saveToProject = useCallback(() => {
-    const entries = pool
-      .filter(e => flagged.has(e[0]))
-      .map(e => ({ taxId: e[0], commonName: e[1], scientificName: e[2] }))
     fetch('/api/qc-save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(entries, null, 2),
+      body: JSON.stringify(flaggedEntries, null, 2),
     })
       .then(r => {
         if (r.ok) {
-          setSaveStatus(`Saved ${entries.length} flagged species`)
+          setSaveStatus(`Saved ${flaggedEntries.length} flagged species`)
         } else {
           setSaveStatus('Save failed — only works in dev server')
         }
       })
       .catch(() => setSaveStatus('Save failed — only works in dev server'))
-  }, [pool, flagged])
+  }, [flaggedEntries])
 
   if (loading) {
     return (
@@ -478,28 +492,26 @@ export default function QualityControl() {
         </select>
 
         <div className="qc-filter-btns">
-          {(['all', 'flagged', 'unflagged', 'broken-img'] as FilterMode[]).map(
-            mode => {
-              const labels: Record<FilterMode, string> = {
-                all: 'All',
-                flagged: 'Flagged',
-                unflagged: 'Unflagged',
-                'broken-img': `Broken img (${brokenImgs.size})`,
-              }
-              return (
-                <button
-                  key={mode}
-                  className={`qc-filter-btn ${filterMode === mode ? 'active' : ''}`}
-                  onClick={() => {
-                    setFilterMode(mode)
-                    setPage(0)
-                  }}
-                >
-                  {labels[mode]}
-                </button>
-              )
-            },
-          )}
+          {FILTER_MODES.map(mode => {
+            const labels: Record<FilterMode, string> = {
+              all: 'All',
+              flagged: 'Flagged',
+              unflagged: 'Unflagged',
+              'broken-img': `Broken img (${brokenImgs.size})`,
+            }
+            return (
+              <button
+                key={mode}
+                className={`qc-filter-btn ${filterMode === mode ? 'active' : ''}`}
+                onClick={() => {
+                  setFilterMode(mode)
+                  setPage(0)
+                }}
+              >
+                {labels[mode]}
+              </button>
+            )
+          })}
         </div>
       </div>
 
@@ -542,21 +554,21 @@ export default function QualityControl() {
       {totalPages > 1 && (
         <div className="qc-pagination">
           <button
-            disabled={page === 0}
+            disabled={safePage === 0}
             onClick={() => {
-              setPage(p => p - 1)
+              setPage(safePage - 1)
               containerRef.current?.scrollTo(0, 0)
             }}
           >
             Prev
           </button>
           <span>
-            Page {page + 1} of {totalPages}
+            Page {safePage + 1} of {totalPages}
           </span>
           <button
-            disabled={page >= totalPages - 1}
+            disabled={safePage >= totalPages - 1}
             onClick={() => {
-              setPage(p => p + 1)
+              setPage(safePage + 1)
               containerRef.current?.scrollTo(0, 0)
             }}
           >
