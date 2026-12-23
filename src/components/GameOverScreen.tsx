@@ -4,6 +4,8 @@ import Button from './Button.tsx'
 import { useCopy } from './gameHooks.ts'
 import { buildModeUrl, buildResultText } from './gameUtils.ts'
 
+import type { ReactNode } from 'react'
+
 export interface RoundResult {
   correct: boolean
   score: number
@@ -16,12 +18,14 @@ export default function GameOverScreen({
   modeLabel,
   totalScore,
   roundResults,
-  onPlayAgain,
+  action,
+  note,
 }: {
   modeLabel: string
   totalScore: number
   roundResults: RoundResult[]
-  onPlayAgain: () => void
+  action: ReactNode
+  note?: string
 }) {
   const { copied, copy } = useCopy()
   const maxPossible = roundResults.length * MAX_POINTS
@@ -37,7 +41,7 @@ export default function GameOverScreen({
       </div>
       <div className="game-over-percentage">{percentage}%</div>
       <div className="game-over-actions">
-        <Button onClick={onPlayAgain}>Play Again</Button>
+        {action}
         <Button
           variant="secondary"
           onClick={() => {
@@ -47,6 +51,7 @@ export default function GameOverScreen({
           {copied ? 'Copied!' : 'Copy result'}
         </Button>
       </div>
+      {note !== undefined && <p>{note}</p>}
       <p className="game-over-legend">
         The closest relatives in each question are in <strong>bold</strong>
       </p>

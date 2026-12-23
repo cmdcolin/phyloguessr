@@ -3,10 +3,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { loadSurprisingScenarios } from '../data/surprisingFacts.ts'
 import { DISPLAY_TREE } from '../utils/cladePresets.ts'
 import { capitalize, shuffled } from '../utils/format.ts'
-import { TOTAL_QUESTIONS, calculateScore } from '../utils/scoring.ts'
-import { getDifficulty, sessionStorageGetItem } from '../utils/storage.ts'
+import { TOTAL_QUESTIONS } from '../utils/scoring.ts'
+import { sessionStorageGetItem } from '../utils/storage.ts'
 import {
-  buildContextDiagram,
   findClosestPairFromData,
   findTaxId,
   loadEasyTaxonomyData,
@@ -35,25 +34,18 @@ import {
   updateUrlWithQuestion,
 } from './gameUtils.ts'
 import Header from './Header.tsx'
-import { MapToggle } from './MapToggle.tsx'
-import OrganismCard from './OrganismCard.tsx'
+import QuestionPanel from './QuestionPanel.tsx'
 import ResultScreen from './ResultScreen.tsx'
-import SkipButton from './SkipButton.tsx'
-import { MAP_COLORS } from './SpeciesMap.tsx'
+import { buildResult, toRoundResult } from './roundResult.ts'
 import { TaxLink } from './TaxLink.tsx'
-import Timer from './Timer.tsx'
 
 import type { Organism } from '../data/organisms.ts'
 import type { SurprisingScenario } from '../data/surprisingFacts.ts'
-import type {
-  DiagramNode,
-  LcaResult,
-  SpeciesPoolEntry,
-  TaxonomyData,
-} from '../utils/taxonomy.ts'
+import type { SpeciesPoolEntry, TaxonomyData } from '../utils/taxonomy.ts'
 import type { RoundResult } from './GameOverScreen.tsx'
 import type { LoadingAction } from './GamePanels.tsx'
 import type { SavedRun } from './gameUtils.ts'
+import type { ResultData } from './roundResult.ts'
 
 type GameState =
   | 'customizing'
@@ -65,121 +57,10 @@ type GameState =
   | 'gameOver'
 type GameMode = 'easy' | 'tricky' | 'random' | 'custom'
 
-interface ResultData {
-  correct: boolean
-  sister1: Organism
-  sister2: Organism
-  outgroup: Organism
-  cladeLabel: string
-  sisterMrca: LcaResult
-  overallMrca: LcaResult
-  isPolytomy: boolean
-  score: number
-  funFact?: string
-  diagram?: DiagramNode
-  sources?: { url: string; label: string }[]
-  activelyDebated?: boolean
-}
-
-function computeResult(orgs: Organism[], data: TaxonomyData) {
-  const taxIds: [number, number, number] = [
-    orgs[0].ncbiTaxId,
-    orgs[1].ncbiTaxId,
-    orgs[2].ncbiTaxId,
-  ]
-  const pair = findClosestPairFromData(taxIds, data)
-  const byTaxId = (taxId: number) => orgs[taxIds.indexOf(taxId)]
-  return {
-    sister1: byTaxId(pair.sister1TaxId),
-    sister2: byTaxId(pair.sister2TaxId),
-    outgroup: byTaxId(pair.outgroupTaxId),
-    cladeLabel: pair.sisterLca.name,
-    sisterMrca: pair.sisterLca,
-    overallMrca: pair.overallLca,
-    isPolytomy: pair.isPolytomy,
-  }
-}
-
-function buildResult(
-  round: Organism[],
-  selected: number[],
-  data: TaxonomyData,
-  scenarios: SurprisingScenario[] | null,
-  hintUsed: boolean,
-) {
-  const scenario = scenarios?.find(
-    s => comboKey(s.organisms) === comboKey(round),
-  )
-
-  const pairResult = computeResult(round, data)
-
-  let correct: boolean
-  if (scenario?.correctPair) {
-    const userPicked = new Set(selected.map(i => round[i].commonName))
-    correct = scenario.correctPair.every(name => userPicked.has(name))
-  } else {
-    const userPickedTaxIds = new Set(selected.map(i => round[i].ncbiTaxId))
-    correct =
-      pairResult.isPolytomy ||
-      (userPickedTaxIds.has(pairResult.sister1.ncbiTaxId) &&
-        userPickedTaxIds.has(pairResult.sister2.ncbiTaxId))
-  }
-
-  const resultData: ResultData = {
-    ...pairResult,
-    correct,
-    score: 0,
-  }
-
-  if (scenario) {
-    resultData.funFact = scenario.funFact
-    resultData.sources = scenario.sources
-    if (scenario.activelyDebated === true) {
-      resultData.activelyDebated = true
-      resultData.correct = true
-    }
-    if (scenario.correctPair) {
-      const cp = scenario.correctPair
-      const sister1 = round.find(o => o.commonName === cp[0])
-      const sister2 = round.find(o => o.commonName === cp[1])
-      const outgroup = round.find(
-        o => o.commonName !== cp[0] && o.commonName !== cp[1],
-      )
-      if (sister1 && sister2 && outgroup) {
-        resultData.sister1 = sister1
-        resultData.sister2 = sister2
-        resultData.outgroup = outgroup
-        resultData.isPolytomy = false
-      } else {
-        console.error(
-          'correctPair names not found in round',
-          cp,
-          round.map(o => o.commonName),
-        )
-      }
-    }
-  }
-
-  if (!resultData.isPolytomy) {
-    resultData.diagram = buildContextDiagram(
-      resultData.sister1,
-      resultData.sister2,
-      resultData.outgroup,
-      resultData.sisterMrca.taxId,
-      resultData.overallMrca.taxId,
-      data,
-    )
-  }
-
-  resultData.score = calculateScore(resultData.correct, hintUsed ? 1 : 0)
-  return resultData
-}
-
 export default function Game({ mode }: { mode: GameMode }) {
   const isScenarioMode = mode === 'easy' || mode === 'tricky'
   const shownScenariosKey = `shownScenarios:${mode}`
   const runKey = `phyloRun:${mode}`
-  const difficulty = getDifficulty()
   const [state, setState] = useState<GameState>(
     mode === 'custom' ? 'customizing' : 'loading',
   )
@@ -209,14 +90,8 @@ export default function Game({ mode }: { mode: GameMode }) {
   const [questionNumber, setQuestionNumber] = useState(1)
   const [totalScore, setTotalScore] = useState(0)
   const [roundResults, setRoundResults] = useState<RoundResult[]>([])
-  const {
-    hints,
-    hintLoading,
-    hintUsed,
-    showHintPenalty,
-    resetHints,
-    loadHints,
-  } = useHints()
+  const hintState = useHints()
+  const { hintUsed, resetHints, loadHints } = hintState
   const [isSharedQuestion, setIsSharedQuestion] = useState(false)
 
   const [randomClade, setRandomClade] = useState<{
@@ -574,18 +449,7 @@ export default function Game({ mode }: { mode: GameMode }) {
         hintUsed,
       )
       setTotalScore(prev => prev + resultData.score)
-      setRoundResults(prev => [
-        ...prev,
-        {
-          correct: resultData.correct,
-          score: resultData.score,
-          organisms: round.map(o => o.commonName),
-          answer:
-            resultData.isPolytomy || resultData.activelyDebated === true
-              ? []
-              : [resultData.sister1.commonName, resultData.sister2.commonName],
-        },
-      ])
+      setRoundResults(prev => [...prev, toRoundResult(round, resultData)])
       setResult(resultData)
       setState('result')
     }
@@ -735,88 +599,44 @@ export default function Game({ mode }: { mode: GameMode }) {
       )}
 
       {state === 'selecting' && round && (
-        <div className="selecting">
-          <div className="game-meta">
-            {!isSharedQuestion && (
-              <div className="game-progress">
-                <span className="game-progress-question">
-                  Question {questionNumber}/{TOTAL_QUESTIONS}
-                </span>
-                <span className="game-progress-score">
-                  Score: <strong>{totalScore}</strong>
-                </span>
-              </div>
-            )}
-            {mode === 'tricky' && (
-              <p className="mode-note">
-                Tricky mode: obscure species and surprising relatives.
-              </p>
-            )}
-            {randomClade && (
-              <p className="clade-label">
-                Group:{' '}
-                <TaxLink name={randomClade.name} taxId={randomClade.taxId} />
-                {randomClade.rank ? ` (${randomClade.rank})` : ''}
-              </p>
-            )}
-          </div>
-          <Timer
-            key={comboKey(round)}
-            onExpire={() => {
-              markUrlTimedOut()
-              setState('timedOut')
-            }}
-          />
-          <p className="selecting-prompt">
-            Choose the two organisms you think are most closely related
-          </p>
-          <div className="cards">
-            {round.map((org, i) => (
-              <OrganismCard
-                key={org.ncbiTaxId}
-                commonName={org.commonName}
-                scientificName={org.scientificName}
-                imageUrl={org.imageUrl ?? null}
-                selected={selected.includes(i)}
-                onClick={() => setSelected(prev => toggleSelect(prev, i))}
-                mapColor={MAP_COLORS[i % MAP_COLORS.length]}
-                difficulty={difficulty}
-                hint={
-                  hintUsed ? (hintLoading ? 'Loading...' : hints[i]) : undefined
-                }
-              />
-            ))}
-          </div>
-          <div className="selecting-actions">
-            <div className="hint-btn-wrap">
-              {!hintUsed && (
-                <button
-                  className="hint-btn"
-                  onClick={() => {
-                    void handleHint()
-                  }}
-                  title="Show hints for all organisms (-50% pts)"
-                >
-                  💡
-                </button>
-              )}
-              {showHintPenalty && (
-                <span className="hint-penalty-toast">−50% pts</span>
-              )}
+        <QuestionPanel
+          round={round}
+          selected={selected}
+          onToggle={i => setSelected(prev => toggleSelect(prev, i))}
+          hintState={hintState}
+          onHint={() => {
+            void handleHint()
+          }}
+          onSubmit={handleSubmit}
+          onSkip={handleSkip}
+          onExpire={() => {
+            markUrlTimedOut()
+            setState('timedOut')
+          }}
+        >
+          {!isSharedQuestion && (
+            <div className="game-progress">
+              <span className="game-progress-question">
+                Question {questionNumber}/{TOTAL_QUESTIONS}
+              </span>
+              <span className="game-progress-score">
+                Score: <strong>{totalScore}</strong>
+              </span>
             </div>
-
-            <Button
-              onClick={() => {
-                handleSubmit()
-              }}
-              disabled={selected.length !== 2}
-            >
-              Submit
-            </Button>
-            <SkipButton onClick={handleSkip} />
-          </div>
-          <MapToggle organisms={round} difficulty={difficulty} />
-        </div>
+          )}
+          {mode === 'tricky' && (
+            <p className="mode-note">
+              Tricky mode: obscure species and surprising relatives.
+            </p>
+          )}
+          {randomClade && (
+            <p className="clade-label">
+              Group:{' '}
+              <TaxLink name={randomClade.name} taxId={randomClade.taxId} />
+              {randomClade.rank ? ` (${randomClade.rank})` : ''}
+            </p>
+          )}
+        </QuestionPanel>
       )}
 
       {state === 'timedOut' && round && (
@@ -825,32 +645,12 @@ export default function Game({ mode }: { mode: GameMode }) {
 
       {state === 'result' && result && taxonomyData && round && (
         <ResultScreen
-          correct={result.correct}
-          sister1={result.sister1}
-          sister2={result.sister2}
-          outgroup={result.outgroup}
-          cladeLabel={result.cladeLabel}
-          sisterMrca={result.sisterMrca}
-          overallMrca={result.overallMrca}
-          isPolytomy={result.isPolytomy}
+          result={result}
+          round={round}
+          selected={selected}
           taxonomyData={taxonomyData}
-          images={Object.fromEntries(
-            round.map(o => [o.ncbiTaxId, o.imageUrl ?? null]),
-          )}
-          userSelectedTaxIds={new Set(selected.map(i => round[i].ncbiTaxId))}
-          organismColors={Object.fromEntries(
-            round.map((o, i) => [
-              o.ncbiTaxId,
-              MAP_COLORS[i % MAP_COLORS.length],
-            ]),
-          )}
-          funFact={result.funFact}
-          diagram={result.diagram}
-          sources={result.sources}
-          activelyDebated={result.activelyDebated}
           shareUrl={buildShareUrl(round)}
           onPlayAgain={handleNextQuestion}
-          score={result.score}
           questionLabel={
             isSharedQuestion
               ? undefined
@@ -864,7 +664,7 @@ export default function Game({ mode }: { mode: GameMode }) {
           modeLabel={capitalize(mode)}
           totalScore={totalScore}
           roundResults={roundResults}
-          onPlayAgain={startNewRun}
+          action={<Button onClick={startNewRun}>Play Again</Button>}
         />
       )}
     </div>

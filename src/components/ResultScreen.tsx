@@ -9,31 +9,21 @@ import { MapToggle } from './MapToggle.tsx'
 import PhyloTree from './PhyloTree.tsx'
 import { ReportIssueLink } from './ReportIssueLink.tsx'
 import { ShareButton } from './ShareButton.tsx'
+import { MAP_COLORS } from './SpeciesMap.tsx'
 import { TaxLink } from './TaxLink.tsx'
 
 import type { Organism } from '../data/organisms.ts'
 import type { DiagramNode, LcaResult, TaxonomyData } from '../utils/taxonomy.ts'
+import type { ResultData } from './roundResult.ts'
 
 interface ResultScreenProps {
-  correct: boolean
-  sister1: Organism
-  sister2: Organism
-  outgroup: Organism
-  cladeLabel: string
-  sisterMrca: LcaResult
-  overallMrca: LcaResult
-  isPolytomy: boolean
+  result: ResultData
+  round: Organism[]
+  // Indices into round, empty when time ran out
+  selected: number[]
   taxonomyData: TaxonomyData
-  images: Record<number, string | null>
-  userSelectedTaxIds: Set<number>
-  organismColors: Record<number, string>
-  funFact?: string
-  diagram?: DiagramNode
-  sources?: { url: string; label: string }[]
-  activelyDebated?: boolean
   shareUrl: string
   onPlayAgain: () => void
-  score: number
   questionLabel?: string
 }
 
@@ -178,27 +168,36 @@ function ZoomableDiagram({
 }
 
 export default function ResultScreen({
-  correct,
-  sister1,
-  sister2,
-  outgroup,
-  cladeLabel,
-  sisterMrca,
-  overallMrca,
-  isPolytomy,
+  result,
+  round,
+  selected,
   taxonomyData,
-  images,
-  userSelectedTaxIds,
-  organismColors,
-  funFact,
-  diagram,
-  sources,
-  activelyDebated = false,
   shareUrl,
   onPlayAgain,
-  score,
   questionLabel,
 }: ResultScreenProps) {
+  const {
+    correct,
+    sister1,
+    sister2,
+    outgroup,
+    cladeLabel,
+    sisterMrca,
+    overallMrca,
+    isPolytomy,
+    score,
+    funFact,
+    diagram,
+    sources,
+    activelyDebated = false,
+  } = result
+  const images = Object.fromEntries(
+    round.map(o => [o.ncbiTaxId, o.imageUrl ?? null]),
+  )
+  const userSelectedTaxIds = new Set(selected.map(i => round[i].ncbiTaxId))
+  const organismColors = Object.fromEntries(
+    round.map((o, i) => [o.ncbiTaxId, MAP_COLORS[i % MAP_COLORS.length]]),
+  )
   return (
     <div className="result-screen">
       {questionLabel !== undefined && (

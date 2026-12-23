@@ -495,7 +495,7 @@ export default function MultiGame() {
           modeLabel="6 species"
           totalScore={totalScore}
           roundResults={roundResults}
-          onPlayAgain={handlePlayAgain}
+          action={<Button onClick={handlePlayAgain}>Play Again</Button>}
         />
       )}
     </div>
