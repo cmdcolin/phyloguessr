@@ -51,7 +51,7 @@ export default function GameOverScreen({
           {copied ? 'Copied!' : 'Copy result'}
         </Button>
       </div>
-      {note !== undefined && <p>{note}</p>}
+      {note !== undefined && <p className="game-over-note">{note}</p>}
       <p className="game-over-legend">
         The closest relatives in each question are in <strong>bold</strong>
       </p>

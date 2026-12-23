@@ -210,7 +210,9 @@ export default function ResultScreen({
           ? 'Actively Debated!'
           : correct
             ? 'Correct!'
-            : 'Not quite!'}
+            : selected.length === 0
+              ? "Time's up!"
+              : 'Not quite!'}
         <span className="result-score">+{score} pts</span>
         <ShareButton url={shareUrl} />
       </div>

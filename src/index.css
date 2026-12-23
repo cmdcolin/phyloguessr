@@ -105,6 +105,7 @@ body {
 
 .mode-selector {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-lg);
   margin-top: 120px;
   justify-content: center;
@@ -113,6 +114,7 @@ body {
 
 .mode-btn {
   padding: var(--btn-padding);
+  border-radius: 4px;
   font-size: var(--btn-font-size);
   border: 1px solid ButtonBorder;
   background: ButtonFace;
@@ -128,18 +130,13 @@ body {
   font-size: 1.4em;
 }
 
-.mode-btn:first-child {
-  border-radius: 4px 0 0 4px;
+.mode-btn-daily {
+  flex: 1 0 100%;
+  justify-content: center;
+  background: #1f6f9f;
+  border: 3px solid #134a6b;
+  color: white;
 }
-
-.mode-btn:not(:first-child) {
-  border-left: none;
-}
-
-.mode-btn:last-child {
-  border-radius: 0 4px 4px 0;
-}
-
 .mode-btn-easy {
   background: #2a7a2a;
   border: 3px solid #1a5a1a;
@@ -1187,8 +1184,10 @@ a.breadcrumb-link:hover,
   .mode-btn {
     width: 200px;
     justify-content: center;
-    border-radius: 4px !important;
-    border-left-width: 3px !important;
+  }
+
+  .mode-btn-daily {
+    flex: none;
   }
 
   #root {
@@ -1458,6 +1457,22 @@ a.breadcrumb-link:hover,
   margin-top: var(--space-xs);
 }
 
+/* Daily challenge */
+.daily-intro {
+  text-align: center;
+  max-width: 420px;
+  margin: var(--space-xl) auto 0;
+}
+
+.daily-intro p {
+  margin: var(--space-sm) 0 var(--space-lg);
+}
+
+.daily-intro .daily-date {
+  color: GrayText;
+  margin: 0;
+}
+
 /* Game over screen */
 .game-over {
   text-align: center;
@@ -1495,6 +1510,10 @@ a.breadcrumb-link:hover,
   align-items: center;
   justify-content: center;
   gap: var(--space-sm);
+}
+
+.game-over-note {
+  margin-top: var(--space-md);
 }
 
 .game-over-legend {

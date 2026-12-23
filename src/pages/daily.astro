@@ -1,0 +1,9 @@
+---
+import Layout from '../layouts/Layout.astro'
+import DailyGame from '../components/DailyGame.tsx'
+import '../index.css'
+---
+
+<Layout title="Daily Challenge - PhyloGuessr">
+  <DailyGame client:only="preact" />
+</Layout>
