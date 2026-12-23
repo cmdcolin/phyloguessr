@@ -416,7 +416,7 @@ export default function MultiGame() {
             </p>
           )}
           <Timer
-            key={questionNumber}
+            key={comboKey(organisms)}
             duration={60000}
             onExpire={() => {
               markUrlTimedOut()

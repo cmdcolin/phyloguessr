@@ -450,20 +450,6 @@ export default function Game({ mode }: { mode: GameMode }) {
       setState('loading')
       setLoadingMessage('Loading shared question...')
 
-      let data = taxonomyData
-      if (!data) {
-        setLoadingMessage('Downloading taxonomy data...')
-        data = await loadTaxonomyData()
-        setTaxonomyData(data)
-      }
-
-      let pool = speciesPool
-      if (!pool) {
-        setLoadingMessage('Downloading species pool...')
-        pool = await loadSpeciesPool()
-        setSpeciesPool(pool)
-      }
-
       let loadedScenarios = scenarios
       if (isScenarioMode && !loadedScenarios) {
         setLoadingMessage('Loading scenarios...')
@@ -474,6 +460,22 @@ export default function Game({ mode }: { mode: GameMode }) {
       const scenario = loadedScenarios?.find(
         s => comboKey(s.organisms) === sharedKey,
       )
+
+      let data = taxonomyData
+      if (!data) {
+        setLoadingMessage('Downloading taxonomy data...')
+        data = scenario
+          ? await loadEasyTaxonomyData()
+          : await loadTaxonomyData()
+        setTaxonomyData(data)
+      }
+
+      let pool = speciesPool
+      if (!pool && !scenario) {
+        setLoadingMessage('Downloading species pool...')
+        pool = await loadSpeciesPool()
+        setSpeciesPool(pool)
+      }
 
       const orgs: Organism[] = []
       for (const id of taxIds) {
@@ -594,25 +596,34 @@ export default function Game({ mode }: { mode: GameMode }) {
     }
   }
 
-  const maxQuestions = isSharedQuestion ? 1 : TOTAL_QUESTIONS
-  const isLastQuestion = questionNumber >= maxQuestions
+  const isLastQuestion = questionNumber >= TOTAL_QUESTIONS
 
-  const handleNextQuestion = useCallback(() => {
-    if (isLastQuestion && !isSharedQuestion) {
-      setState('gameOver')
-    } else {
-      setQuestionNumber(prev => prev + 1)
-      void startRound()
-    }
-  }, [isLastQuestion, isSharedQuestion, startRound])
-
-  const handlePlayAgain = useCallback(() => {
+  const startNewRun = useCallback(() => {
     setQuestionNumber(1)
     setTotalScore(0)
     setRoundResults([])
     setIsSharedQuestion(false)
     void startRound({ answeredCount: 0 })
   }, [startRound])
+
+  const handleNextQuestion = useCallback(() => {
+    if (isSharedQuestion) {
+      startNewRun()
+    } else if (isLastQuestion) {
+      setState('gameOver')
+    } else {
+      setQuestionNumber(prev => prev + 1)
+      void startRound()
+    }
+  }, [isLastQuestion, isSharedQuestion, startNewRun, startRound])
+
+  const handleSkip = () => {
+    if (isSharedQuestion) {
+      startNewRun()
+    } else {
+      void startRound()
+    }
+  }
 
   const handleRestartScenarios = () => {
     const shown = new Set<number>()
@@ -744,7 +755,7 @@ export default function Game({ mode }: { mode: GameMode }) {
             {!isSharedQuestion && (
               <div className="game-progress">
                 <span className="game-progress-question">
-                  Question {questionNumber}/{maxQuestions}
+                  Question {questionNumber}/{TOTAL_QUESTIONS}
                 </span>
                 <span className="game-progress-score">
                   Score: <strong>{totalScore}</strong>
@@ -765,7 +776,7 @@ export default function Game({ mode }: { mode: GameMode }) {
             )}
           </div>
           <Timer
-            key={questionNumber}
+            key={comboKey(round)}
             onExpire={() => {
               markUrlTimedOut()
               setState('timedOut')
@@ -817,11 +828,7 @@ export default function Game({ mode }: { mode: GameMode }) {
             >
               Submit
             </Button>
-            <SkipButton
-              onClick={() => {
-                void startRound()
-              }}
-            />
+            <SkipButton onClick={handleSkip} />
           </div>
           <MapToggle organisms={round} difficulty={difficulty} />
         </div>
@@ -832,11 +839,7 @@ export default function Game({ mode }: { mode: GameMode }) {
           <div className="result-banner wrong">Time's up!</div>
           <div className="selecting-actions">
             <Button onClick={handleRetry}>Try Again</Button>
-            <SkipButton
-              onClick={() => {
-                void startRound()
-              }}
-            />
+            <SkipButton onClick={handleSkip} />
           </div>
         </div>
       )}
@@ -872,7 +875,7 @@ export default function Game({ mode }: { mode: GameMode }) {
           questionLabel={
             isSharedQuestion
               ? undefined
-              : `Question ${questionNumber}/${maxQuestions} · Score: ${totalScore}`
+              : `Question ${questionNumber}/${TOTAL_QUESTIONS} · Score: ${totalScore}`
           }
         />
       )}
@@ -881,7 +884,7 @@ export default function Game({ mode }: { mode: GameMode }) {
         <GameOverScreen
           totalScore={totalScore}
           roundResults={roundResults}
-          onPlayAgain={handlePlayAgain}
+          onPlayAgain={startNewRun}
         />
       )}
     </div>

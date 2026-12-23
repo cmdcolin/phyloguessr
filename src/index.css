@@ -701,7 +701,8 @@ body {
   opacity: 1;
 }
 
-.result-screen {
+.result-screen,
+.timed-out {
   text-align: center;
 }
 
