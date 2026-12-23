@@ -1489,6 +1489,20 @@ a.breadcrumb-link:hover,
   margin-bottom: var(--space-lg);
 }
 
+.game-over-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+}
+
+.game-over-legend {
+  font-size: 0.85rem;
+  opacity: 0.7;
+  margin: var(--space-lg) 0 var(--space-sm);
+}
+
 .game-over-rounds {
   max-width: 500px;
   margin: 0 auto var(--space-lg);
@@ -1515,9 +1529,6 @@ a.breadcrumb-link:hover,
 
 .game-over-round-organisms {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .game-over-round-result {
@@ -1546,22 +1557,6 @@ a.breadcrumb-link:hover,
   min-width: 50px;
   text-align: right;
   font-weight: 600;
-}
-
-.play-again-btn {
-  padding: 10px 32px;
-  border-radius: 8px;
-  border: none;
-  background: var(--success);
-  color: white;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 0.15s;
-}
-
-.play-again-btn:hover {
-  opacity: 0.85;
 }
 
 .site-header {

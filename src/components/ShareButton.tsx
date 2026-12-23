@@ -1,16 +1,13 @@
-import { useState } from 'react'
+import { useCopy } from './gameHooks.ts'
 
 export function ShareButton({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy()
   return (
     <button
       className="share-icon-btn"
       title={copied ? 'Copied!' : 'Share link'}
       onClick={() => {
-        void navigator.clipboard.writeText(url).then(() => {
-          setCopied(true)
-          setTimeout(() => setCopied(false), 2000)
-        })
+        copy(url)
       }}
     >
       {copied ? '✓' : '🔗'}

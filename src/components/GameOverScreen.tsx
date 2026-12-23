@@ -1,20 +1,29 @@
+import { capitalize } from '../utils/format.ts'
 import { MAX_POINTS } from '../utils/scoring.ts'
+import Button from './Button.tsx'
+import { useCopy } from './gameHooks.ts'
+import { buildModeUrl, buildResultText } from './gameUtils.ts'
 
 export interface RoundResult {
   correct: boolean
   score: number
   organisms: string[]
+  // Common names of the closest pair, empty when there is no settled answer
+  answer: string[]
 }
 
 export default function GameOverScreen({
+  modeLabel,
   totalScore,
   roundResults,
   onPlayAgain,
 }: {
+  modeLabel: string
   totalScore: number
   roundResults: RoundResult[]
   onPlayAgain: () => void
 }) {
+  const { copied, copy } = useCopy()
   const maxPossible = roundResults.length * MAX_POINTS
   const percentage =
     maxPossible > 0 ? Math.round((totalScore / maxPossible) * 100) : 0
@@ -27,6 +36,20 @@ export default function GameOverScreen({
         <span className="game-over-max"> / {maxPossible.toLocaleString()}</span>
       </div>
       <div className="game-over-percentage">{percentage}%</div>
+      <div className="game-over-actions">
+        <Button onClick={onPlayAgain}>Play Again</Button>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            copy(buildResultText(modeLabel, roundResults, buildModeUrl()))
+          }}
+        >
+          {copied ? 'Copied!' : 'Copy result'}
+        </Button>
+      </div>
+      <p className="game-over-legend">
+        The closest relatives in each question are in <strong>bold</strong>
+      </p>
       <div className="game-over-rounds">
         {roundResults.map((r, i) => (
           <div
@@ -35,7 +58,17 @@ export default function GameOverScreen({
           >
             <span className="game-over-round-num">Q{i + 1}</span>
             <span className="game-over-round-organisms">
-              {r.organisms.join(' · ')}
+              {r.organisms.map((name, j) => (
+                <span key={name}>
+                  {j > 0 && ' · '}
+                  {r.answer.includes(name) ? (
+                    <strong>{capitalize(name)}</strong>
+                  ) : (
+                    capitalize(name)
+                  )}
+                </span>
+              ))}
+              {r.answer.length === 0 && ' (no settled answer)'}
             </span>
             <span
               className={`game-over-round-result ${r.correct ? 'correct' : r.score > 0 ? 'medium' : 'wrong'}`}
@@ -48,9 +81,6 @@ export default function GameOverScreen({
           </div>
         ))}
       </div>
-      <button className="play-again-btn" onClick={onPlayAgain}>
-        Play Again
-      </button>
     </div>
   )
 }

@@ -335,6 +335,9 @@ export default function MultiGame() {
         hintUsed,
       )
       if (resultData) {
+        // Pairs can tie for closest, so a rank-1 pick is itself an answer
+        const answerPair =
+          resultData.rank === 1 ? resultData.userPair : resultData.bestPair
         setTotalScore(prev => prev + resultData.score)
         setRoundResults(prev => [
           ...prev,
@@ -342,6 +345,10 @@ export default function MultiGame() {
             correct: resultData.rank === 1,
             score: resultData.score,
             organisms: organisms.map(o => o.commonName),
+            answer: [
+              organisms[answerPair.i].commonName,
+              organisms[answerPair.j].commonName,
+            ],
           },
         ])
         setResult(resultData)
@@ -508,6 +515,7 @@ export default function MultiGame() {
       )}
       {state === 'gameOver' && (
         <GameOverScreen
+          modeLabel="6 species"
           totalScore={totalScore}
           roundResults={roundResults}
           onPlayAgain={handlePlayAgain}

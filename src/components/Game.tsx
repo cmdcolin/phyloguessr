@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { loadSurprisingScenarios } from '../data/surprisingFacts.ts'
 import { DISPLAY_TREE } from '../utils/cladePresets.ts'
-import { shuffled } from '../utils/format.ts'
+import { capitalize, shuffled } from '../utils/format.ts'
 import { TOTAL_QUESTIONS, calculateScore } from '../utils/scoring.ts'
 import { sessionStorageGetItem } from '../utils/storage.ts'
 import {
@@ -589,6 +589,10 @@ export default function Game({ mode }: { mode: GameMode }) {
           correct: resultData.correct,
           score: resultData.score,
           organisms: round.map(o => o.commonName),
+          answer:
+            resultData.isPolytomy || resultData.activelyDebated === true
+              ? []
+              : [resultData.sister1.commonName, resultData.sister2.commonName],
         },
       ])
       setResult(resultData)
@@ -882,6 +886,7 @@ export default function Game({ mode }: { mode: GameMode }) {
 
       {state === 'gameOver' && (
         <GameOverScreen
+          modeLabel={capitalize(mode)}
           totalScore={totalScore}
           roundResults={roundResults}
           onPlayAgain={startNewRun}

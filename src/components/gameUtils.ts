@@ -1,4 +1,5 @@
 import { organisms as allOrganisms } from '../data/organisms.ts'
+import { MAX_POINTS } from '../utils/scoring.ts'
 import { sessionStorageGetItem } from '../utils/storage.ts'
 import { resolveOrganism as resolveOrganismUtil } from '../utils/taxonomy.ts'
 
@@ -37,15 +38,32 @@ export function parseSharedIds() {
   return null
 }
 
-export function buildShareUrl(orgs: Organism[]) {
+export function buildModeUrl() {
   const url = new URL(window.location.href)
   const id = url.searchParams.get('id')
   url.search = ''
   if (id !== null) {
     url.searchParams.set('id', id)
   }
+  return url.toString()
+}
+
+export function buildShareUrl(orgs: Organism[]) {
+  const url = new URL(buildModeUrl())
   url.searchParams.set('ids', orgs.map(o => o.ncbiTaxId).join(','))
   return url.toString()
+}
+
+export function buildResultText(
+  modeLabel: string,
+  rounds: RoundResult[],
+  url: string,
+) {
+  const total = rounds.reduce((sum, r) => sum + r.score, 0)
+  const squares = rounds
+    .map(r => (r.score === MAX_POINTS ? '🟩' : r.score > 0 ? '🟨' : '🟥'))
+    .join('')
+  return `PhyloGuessr ${modeLabel} ${total}/${rounds.length * MAX_POINTS}\n${squares}\n${url}`
 }
 
 export function updateUrlWithQuestion(orgs: Organism[]) {
@@ -105,6 +123,10 @@ function isNumberArray(value: unknown): value is number[] {
   return Array.isArray(value) && value.every(n => typeof n === 'number')
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(s => typeof s === 'string')
+}
+
 function isRoundResult(value: unknown): value is RoundResult {
   return (
     typeof value === 'object' &&
@@ -114,8 +136,9 @@ function isRoundResult(value: unknown): value is RoundResult {
     'score' in value &&
     typeof value.score === 'number' &&
     'organisms' in value &&
-    Array.isArray(value.organisms) &&
-    value.organisms.every(name => typeof name === 'string')
+    isStringArray(value.organisms) &&
+    'answer' in value &&
+    isStringArray(value.answer)
   )
 }
 

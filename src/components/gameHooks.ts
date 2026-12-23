@@ -37,6 +37,17 @@ export function useSeenCombos(storageKey: string) {
   return { seenCombos, recordCombo, clearSeenCombos }
 }
 
+export function useCopy() {
+  const [copied, setCopied] = useState(false)
+  const copy = (text: string) => {
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    })
+  }
+  return { copied, copy }
+}
+
 export function useHints() {
   const [hints, setHints] = useState<(string | null)[]>([])
   const [hintLoading, setHintLoading] = useState(false)
