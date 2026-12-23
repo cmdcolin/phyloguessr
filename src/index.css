@@ -113,7 +113,10 @@ body {
 }
 
 .mode-btn {
+  flex: 1 1 0;
+  justify-content: center;
   padding: var(--btn-padding);
+  padding-inline: 12px;
   border-radius: 4px;
   font-size: var(--btn-font-size);
   border: 1px solid ButtonBorder;
@@ -131,8 +134,7 @@ body {
 }
 
 .mode-btn-daily {
-  flex: 1 0 100%;
-  justify-content: center;
+  flex-basis: 100%;
   background: #1f6f9f;
   border: 3px solid #134a6b;
   color: white;
@@ -1183,10 +1185,6 @@ a.breadcrumb-link:hover,
 
   .mode-btn {
     width: 200px;
-    justify-content: center;
-  }
-
-  .mode-btn-daily {
     flex: none;
   }
 
