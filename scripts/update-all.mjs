@@ -10,6 +10,7 @@
 // 5. Build easy-scenarios.json from scenarios/*.json
 // 5b. Graft curated/scenario taxIds missing from parents.json (needs step 5)
 // 5c. Split taxonomy into parents-easy.json (needs steps 5 and 5b)
+// 5d. Build tree-level hints (needs steps 5 and 5b)
 // 6. Run tests
 // 7. Build site
 //
@@ -102,10 +103,11 @@ runScript('Step 5b: Patch curated taxonomy', 'patch-curated-taxonomy.mjs')
 // Step 5c: Split taxonomy for easy mode (reads the bundle and patched tree)
 runScript('Step 5c: Split taxonomy for easy mode', 'split-taxonomy.mjs')
 
-// Step 5c: Build tree-level hints from the taxonomy, scenarios and Wikidata
-run(
-  'Step 5c: Build clade hints',
-  'scripts/build-clade-hints.mjs' + (refresh ? ' --refresh' : ''),
+// Step 5d: Build tree-level hints from the taxonomy, scenarios and Wikidata
+runScript(
+  'Step 5d: Build clade hints',
+  'build-clade-hints.mjs',
+  refresh ? ['--refresh'] : [],
 )
 
 // Step 6: Run tests

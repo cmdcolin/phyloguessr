@@ -37,7 +37,7 @@ import type {
   TreeNode,
 } from './taxonomy.ts'
 
-function loadTaxonomyFile(path: string) {
+function loadTaxonomyFile(path: string): TaxonomyData {
   const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
   if (!isCompactTaxonomyData(raw)) {
     throw new Error(`Malformed taxonomy data in ${path}`)
